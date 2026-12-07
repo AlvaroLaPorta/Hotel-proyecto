@@ -1,13 +1,19 @@
-# Python
+# Dependencias y compilaciones
+node_modules/
+.venv/
 __pycache__/
-*.pyc
-
-# Ejecutables y carpetas de PyInstaller (visto en tu captura)
+*.py[cod]
 build/
 dist/
-*.toc
-*.spec
-*.exe
-
-electron/dist/
+electron/build-temp/
 electron/installer-output/
+*.exe
+*.log
+
+# Datos locales y resultados de pruebas
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+/frontend/playwright-report/
+/frontend/test-results/
