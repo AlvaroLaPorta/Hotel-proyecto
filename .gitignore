@@ -17,3 +17,7 @@ electron/installer-output/
 *.db-wal
 /frontend/playwright-report/
 /frontend/test-results/
+.impeccable
+.codex
+.agents
+

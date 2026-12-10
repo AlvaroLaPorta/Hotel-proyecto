@@ -92,7 +92,7 @@ En PowerShell, conservá el `HOTEL_DB_PATH` temporal definido en esa terminal y 
 
 `HOTEL_DB_PATH` permite seleccionar explícitamente un archivo de prueba. Las copias locales y los archivos auxiliares de SQLite están excluidos del seguimiento de Git. Si actualizás desde un checkout anterior, copiá las bases que quieras conservar antes de actualizar Git. Para respaldar la base instalada, cerrá la aplicación y copiá el directorio de datos.
 
-Electron conserva el perfil predeterminado que corresponde al nombre de la aplicación, y el origen `http://127.0.0.1:5000`. La pantalla de Configuración lee y escribe directamente las claves existentes `hk-*` de ese perfil. El origen de Vite en el puerto 5173 tiene su propio `localStorage`. [Referencia de perfiles de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
+Electron conserva el perfil predeterminado que corresponde al nombre de la aplicación y al origen `http://127.0.0.1:5000`. La interfaz usa el modo claro y la paleta del hotel. Conserva las claves `hk-*` guardadas por versiones previas en el perfil aunque por ahora el aspecto se define en CSS y Configuración queda reservada para un uso futuro. [Referencia de perfiles de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
 
 Los archivos `archive/index.html` y `archive/hotel_plano.py` son planos de demostración con datos definidos en el propio código. En el historial revisado, Flask usaba `templates/index.html` para Inicio y Electron cargaba la URL de Flask. El prototipo PySide6 puede ejecutarse por separado con `python archive/hotel_plano.py` en un entorno con PySide6.
 
@@ -110,7 +110,7 @@ npm run test:electron --prefix frontend
 
 El recorrido web usa Flask en el puerto 5101 y una base temporal. Si ya tenés Chrome instalado, podés ejecutar `HOTEL_TEST_BROWSER=chrome npm run test:e2e --prefix frontend` en Linux. La prueba de Electron necesita una sesión gráfica y el puerto 5000 libre. Usa un perfil y una base temporales. Las pruebas bloquean las solicitudes del frontend a otros orígenes.
 
-La API cubre capacidad simultánea, mantenimiento, check-out automático, movimientos entre habitaciones, historial y reapertura de una base compatible en la ruta de AppData. El recorrido web prueba el alta por DNI, la búsqueda desde el plano, el registro de un huésped adicional, el check-out individual y el cierre masivo con cancelación y confirmación. Electron comprueba la lectura de claves preexistentes, los accesos directos y la recarga de pantallas, las llamadas a la API y la liberación del puerto al salir.
+La API cubre capacidad simultánea, mantenimiento, check-out automático, movimientos entre habitaciones, historial y reapertura de una base compatible en la ruta de AppData. El recorrido web prueba el alta por DNI, la búsqueda desde el plano, el registro de un huésped adicional, el check-out individual y el cierre masivo con cancelación y confirmación. Electron comprueba el modo claro con un perfil anterior, la conservación de sus claves, los accesos directos y la recarga de pantallas, las llamadas a la API y la liberación del puerto al salir.
 
 ## Empaquetado para Windows x64
 
@@ -138,7 +138,7 @@ npm.cmd run dist --prefix electron
 En un usuario descartable o una VM, ejecutá los comandos de empaquetado de Windows y después comprobá los siguientes escenarios.
 
 1. Instalá la versión anterior, registrá un huésped sintético, cerrá una estadía, dejá otra activa sin fecha de salida vencida y cambiá el tema y un color. Cerrá la app y confirmá el respaldo de `%APPDATA%\Hotel Karim\BASE DE DATOS - NO TOCAR\hotel.db`.
-2. Ejecutá `Start-Process -Wait .\electron\installer-output\setup_HotelKarim.exe` en el mismo usuario. Abrí Hotel Karim desde el acceso directo y verificá que la instalación se actualice, que el historial y la ocupación se recuperen y que se apliquen las preferencias anteriores.
+2. Ejecutá `Start-Process -Wait .\electron\installer-output\setup_HotelKarim.exe` en el mismo usuario. Abrí Hotel Karim desde el acceso directo y verificá que la instalación se actualice, que el historial y la ocupación se recuperen y que la interfaz abra en modo claro.
 3. Desconectá la red y recorré Inicio, Habitaciones, Clientes y Configuración. Recargá cada pantalla y repetí un check-in y un check-out en la base sintética.
 4. Mientras la app esté abierta, comprobá el servidor con `Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort 5000` y el ejecutable con `Get-CimInstance Win32_Process -Filter "Name='hotel-karim.exe'"`. Cerrá la ventana y repetí ambos comandos. Verificá que desaparezcan el proceso y el puerto de escucha, y que el siguiente arranque funcione.
 5. Instalá también el nuevo instalador en un perfil de Windows limpio y verificá la creación del archivo de AppData y las veinte habitaciones.

@@ -10,7 +10,6 @@ export default function Inicio() {
       <nav aria-label="Accesos de recepción" className={styles.cards}>
         <Link to="/habitaciones"><strong>Habitaciones</strong><span>Plano y gestión de huéspedes</span></Link>
         <Link to="/clientes"><strong>Clientes</strong><span>Registro e historial de estadías</span></Link>
-        <Link to="/configuracion"><strong>Configuración</strong><span>Tema, tipografía y colores</span></Link>
       </nav>
     </div>
   );

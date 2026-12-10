@@ -1,38 +1,33 @@
 :root {
-  color-scheme: dark;
-  --background: #0f1219;
-  --surface: #171e2b;
-  --surface-hover: #252f42;
-  --text: #eef2f8;
-  --muted: #afbed1;
-  --border: #334054;
-  --border-strong: #8798ad;
-  --danger: #ffaaaa;
-  --focus: #87c9ff;
-  --accent-fill: color-mix(in srgb, var(--accent) 42%, #d5e7ff);
-  --accent-ink: #08111d;
+  color-scheme: light;
+  --karim-orange: #f16822;
+  --karim-blue: #268db1;
+  --karim-ink: #242321;
+  --background: #f8f4ee;
+  --surface: #fffdf9;
+  --surface-hover: #f4ebe2;
+  --text: var(--karim-ink);
+  --muted: #615750;
+  --border: #dfd3c7;
+  --border-strong: #8c7769;
+  --danger: #9c2538;
+  --accent: #a13c0b;
+  --focus: var(--accent);
+  --accent-fill: #ffb889;
+  --accent-ink: #29150c;
+  --fp-room: var(--karim-orange);
+  --fp-corridor: var(--karim-blue);
+  --fp-frame: #272c31;
+  --status-available: #48bb78;
+  --status-occupied: #ed8936;
+  --status-maintenance: #3d1c1c;
   --radius: .9rem;
   --radius-sm: .55rem;
-  --shadow: 0 1rem 2.8rem #06091144;
+  --shadow: 0 1rem 2.8rem #38251421;
   font-family: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
 }
-:root[data-theme="light"] {
-  color-scheme: light;
-  --background: #eef1f5;
-  --surface: #fff;
-  --surface-hover: #e6edf4;
-  --text: #172235;
-  --muted: #47566c;
-  --border: #c6d0de;
-  --border-strong: #66798e;
-  --danger: #9c2538;
-  --focus: #1b63a0;
-  --shadow: 0 1rem 2.8rem #2736501a;
-}
-:root[data-font-size="small"] { font-size: 12px; }
-:root[data-font-size="large"] { font-size: 17px; }
 *, *::before, *::after { box-sizing: border-box; }
 body, h1, h2, h3, p, ul, fieldset { margin: 0; }
 ul { padding: 0; }
@@ -40,9 +35,6 @@ body {
   min-height: 100vh;
   background: var(--background);
   color: var(--text);
-}
-:root:not([data-glow="off"]) body {
-  background: radial-gradient(ellipse 65rem 34rem at 5% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent) var(--background);
 }
 a { text-decoration: none; }
 button, input, select { font: inherit; }

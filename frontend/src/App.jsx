@@ -25,7 +25,7 @@ export default function App() {
     <>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <Link className={styles.brand} to="/"><img src="/icon.ico" width="36" height="36" alt="" />Hotel Karim</Link>
+          <Link className={styles.brand} to="/"><img src="/icon.ico" width="44" height="44" alt="" />Hotel Karim</Link>
           <nav className={styles.nav} aria-label="Navegación principal">
             {pages.map(({ path, label }) => <NavLink end key={path} to={path}>{label}</NavLink>)}
           </nav>

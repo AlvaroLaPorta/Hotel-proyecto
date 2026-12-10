@@ -1,7 +1,8 @@
 .hero { min-height: min(38rem, calc(100vh - 9rem)); display: grid; align-content: center; justify-items: center; gap: .65rem; text-align: center; }
+.hero img { border-radius: 50%; }
 .hero h1 { font-size: clamp(2.4rem, 6vw, 4.6rem); }
 .hero p { color: var(--muted); font-size: 1.16rem; }
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin-top: 1.45rem; text-align: start; }
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8rem; margin-top: 1.45rem; text-align: start; }
 .cards a { display: grid; gap: .35rem; padding: 1.1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
 .cards a:hover { background: var(--surface-hover); }
 .cards strong { font-size: 1.12rem; }

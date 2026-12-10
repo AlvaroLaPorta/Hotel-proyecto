@@ -9,7 +9,7 @@ const origin = 'http://127.0.0.1:5000';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const requireElectron = createRequire(join(root, 'electron', 'package.json'));
 const legacyPreferences = {
-  'hk-theme': 'light',
+  'hk-theme': 'dark',
   'hk-font-size': 'large',
   'hk-glow': 'off',
   'hk-accent': '#d4a853',
@@ -21,7 +21,7 @@ const legacyPreferences = {
   'hk-status-maintenance': '#742a2a',
 };
 
-test('Electron sirve la SPA, conserva las preferencias y libera el proceso local', async () => {
+test('Electron usa el tema claro, conserva el perfil previo y libera el proceso local', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'hotel-karim-electron-'));
   const profile = join(temp, 'profile');
   const env = { ...process.env, XDG_CONFIG_HOME: temp, HOTEL_DB_PATH: join(temp, 'recepcion.db') };
@@ -45,7 +45,8 @@ test('Electron sirve la SPA, conserva las preferencias y libera el proceso local
       for (const [key, value] of Object.entries(prefs)) localStorage.setItem(key, value);
     }, legacyPreferences);
     await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+    await expect(page.getByRole('main').locator('button, input, select, textarea')).toHaveCount(0);
     await desktop.close();
     desktop = undefined;
     await expect.poll(async () => fetch(`${origin}/api/habitaciones`).then(() => true, () => false)).toBe(false);
@@ -65,22 +66,15 @@ test('Electron sirve la SPA, conserva las preferencias y libera el proceso local
       await reopened.goto(`${origin}/${path}`);
       await reopened.reload();
       await expect(reopened.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      await expect(reopened.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: title, exact: true })).toHaveAttribute('aria-current', 'page');
     }
-    await expect(reopened.locator('html')).toHaveAttribute('data-theme', 'light');
-    await expect(reopened.locator('html')).toHaveAttribute('data-font-size', 'large');
-    await expect(reopened.locator('html')).toHaveAttribute('data-glow', 'off');
-    for (const [key, value] of Object.entries(legacyPreferences).filter(([, value]) => value.startsWith('#'))) {
-      expect(await reopened.locator('html').evaluate((html, prop) => html.style.getPropertyValue(prop), `--${key.slice(3)}`)).toBe(value);
-    }
-    await reopened.getByRole('button', { name: 'Oscuro', exact: true }).click();
-    await reopened.getByRole('button', { name: 'Mediana', exact: true }).click();
-    await reopened.getByRole('button', { name: 'Marco: Trigo' }).click();
+    await expect(reopened.locator('html')).toHaveCSS('color-scheme', 'light');
+    await expect(reopened.locator('html')).toHaveCSS('font-size', '14px');
+    expect(await reopened.evaluate((keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])), Object.keys(legacyPreferences))).toEqual(legacyPreferences);
     await reopened.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Habitaciones' }).click();
     await expect(reopened.getByRole('button', { name: /^Habitación 01 Disponible/ })).toBeVisible();
     await reopened.reload();
-    await expect(reopened.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(reopened.locator('html')).toHaveAttribute('data-font-size', 'medium');
-    expect(await reopened.evaluate(() => localStorage.getItem('hk-fp-frame'))).toBe('#F5DEB3');
+    expect(await reopened.locator('html').evaluate((html) => getComputedStyle(html).getPropertyValue('--fp-frame').trim())).toBe('#272c31');
     expect(await reopened.evaluate(async () => (await fetch('/api/habitaciones')).json())).toHaveLength(20);
     expect(external).toEqual([]);
     expect(errors).toEqual([]);

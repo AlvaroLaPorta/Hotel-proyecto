@@ -12,6 +12,10 @@ export function roomStatus(room) {
   return room.cantidad_huespedes ? 'occupied' : 'available';
 }
 
+export function roomNumber(room) {
+  return String(room.numero).padStart(2, '0');
+}
+
 export function roomName(room) {
-  return `Habitación ${String(room.numero).padStart(2, '0')}`;
+  return `Habitación ${roomNumber(room)}`;
 }
