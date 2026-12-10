@@ -1,0 +1,133 @@
+.screen {
+  --reception-blue: #12465a;
+  --reception-wash: #e7f4f8;
+  --reception-line: #b6d4df;
+  display: grid;
+  gap: 1rem;
+  max-width: 72rem;
+}
+
+.screen > header { margin-bottom: 0; }
+
+.switch {
+  display: flex;
+  gap: .35rem;
+  justify-self: start;
+  padding: .3rem;
+  border: 1px solid var(--reception-line);
+  border-radius: var(--radius);
+  background: var(--reception-wash);
+}
+
+.switch button { min-width: 7.3rem; }
+.switch button[aria-pressed='true'],
+.switch button[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--reception-blue);
+  color: #f5fcff;
+  border-color: var(--reception-blue);
+}
+
+.flow { display: grid; gap: 1rem; }
+.formFields {
+  display: grid;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  align-items: start;
+  gap: 1rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.formFields > .lookup, .formFields > :last-child { grid-column: 1 / -1; }
+
+.lookup, .panel {
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  padding: 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.panel { background: var(--surface); }
+.capacity { color: var(--muted); font-size: .9rem; }
+.lookup {
+  --focus: var(--accent-fill);
+  background: var(--reception-blue);
+  border-color: var(--reception-blue);
+  color: #f5fcff;
+}
+
+.lookup input {
+  background: var(--surface);
+  border-color: var(--reception-line);
+}
+
+.lookup [role='status'] { background: var(--reception-wash); color: var(--reception-blue); }
+.lookupFields, .fields {
+  display: grid;
+  align-items: end;
+  gap: .65rem;
+}
+
+.lookupFields { grid-template-columns: minmax(0, 1fr) auto; max-width: 40rem; }
+.fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.holderInfo, .found {
+  padding: .65rem .8rem;
+  border: 1px solid var(--reception-line);
+  border-radius: var(--radius-sm);
+  background: var(--reception-wash);
+  color: var(--reception-blue);
+}
+
+.holderInfo, .roomHeading, .guestList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem 1rem;
+}
+
+.holderInfo { --focus: var(--accent); }
+.holderInfo p, .found span { font-size: .9rem; }
+.found span { display: block; }
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  width: fit-content;
+  font-weight: 600;
+}
+
+.check input {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  min-height: 0;
+  accent-color: var(--reception-blue);
+}
+
+.companion {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+  padding: .55rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.companion legend { padding-right: .5rem; color: var(--reception-blue); font-weight: 700; }
+.guestList { list-style: none; }
+.guestList li { padding-block: .7rem; border-top: 1px solid var(--border); }
+.roomHeading p, .guestList p { color: var(--muted); font-size: .9rem; }
+
+@media (max-width: 55rem) {
+  .formFields { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 32rem) {
+  .lookup, .panel { padding: .85rem; }
+  .lookupFields, .fields { grid-template-columns: 1fr; }
+}

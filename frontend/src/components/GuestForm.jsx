@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { todayISO } from '../dates';
+import { localDateISO } from '../utils/dates';
 import { Actions, Button, Feedback, Field } from './UI';
 import styles from './GuestForm.module.css';
 
@@ -11,32 +11,42 @@ const textFields = [
   ['empresa', 'Empresa'],
 ];
 
-export default function GuestForm({ guest, checkIn, rooms, onSave, onCancel, busy, children }) {
+function contactValues(guest) {
+  return Object.fromEntries(textFields.map(([name]) => [name, guest?.[name] || '']));
+}
+
+export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave, onCancel, onOpenGuest, busy }) {
+  const showStay = checkIn || editStay;
   const [values, setValues] = useState(() => ({
-    dni: guest?.dni || '',
-    ...Object.fromEntries([...textFields.map(([name]) => name), 'direccion'].map((name) => [name, guest?.[name] || ''])),
-    hospedaje_desde: guest?.hospedaje_desde || (checkIn ? todayISO() : ''),
-    hospedaje_hasta: guest?.hospedaje_hasta || '',
-    ...(rooms && { habitacion_id: guest?.habitacion_id || '' }),
+    dni: guest?.dni ?? initialDni ?? '',
+    ...contactValues(guest),
+    ...(showStay && {
+      hospedaje_desde: guest?.hospedaje_desde || (checkIn ? localDateISO() : ''),
+      hospedaje_hasta: guest?.hospedaje_hasta || '',
+    }),
   }));
   const [lookup, setLookup] = useState(null);
   const [searchRevision, searchAgain] = useState(0);
   const dni = values.dni.trim();
+  const lookupEnabled = checkIn || Boolean(onOpenGuest);
+  const matchedGuest = lookup?.dni === dni ? lookup.guest : null;
+  const lookupPending = lookupEnabled && Boolean(dni) && lookup?.dni !== dni;
+  const openExisting = Boolean(onOpenGuest && matchedGuest);
+  const submitDisabled = busy || lookupPending || openExisting;
 
   useEffect(() => {
-    if (!checkIn || !dni) return;
+    if (!lookupEnabled || !dni) return;
     const controller = new AbortController();
     async function search() {
       try {
         const result = await api.findGuest(dni, controller.signal);
         if (controller.signal.aborted) return;
         if (result.found) {
-          const { nombre, apellido, telefono, empresa, direccion } = result.cliente;
-          setValues((previous) => ({ ...previous, nombre, apellido, telefono, empresa, direccion }));
+          setValues((previous) => previous.dni.trim() === dni
+            ? { ...previous, ...contactValues(result.cliente) }
+            : previous);
         }
-        setLookup({ dni, found: result.found, message: result.found
-          ? `Cliente encontrado: ${result.cliente.nombre} ${result.cliente.apellido}`
-          : 'DNI sin registrar. El check-in creará un cliente.' });
+        setLookup({ dni, guest: result.cliente });
       } catch (error) {
         if (!controller.signal.aborted) setLookup({ dni, error: error.message });
       }
@@ -44,7 +54,7 @@ export default function GuestForm({ guest, checkIn, rooms, onSave, onCancel, bus
 
     const timer = setTimeout(search, searchRevision ? 0 : 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [checkIn, dni, searchRevision]);
+  }, [lookupEnabled, dni, searchRevision]);
 
   function control(name) {
     return {
@@ -52,13 +62,13 @@ export default function GuestForm({ guest, checkIn, rooms, onSave, onCancel, bus
       value: values[name],
       onChange: (event) => {
         const { value } = event.target;
-        setValues((previous) => {
-          if (checkIn && name === 'dni' && lookup?.found && value.trim() !== lookup.dni) {
-            return { ...previous, dni: value, nombre: '', apellido: '', telefono: '', empresa: '', direccion: '' };
-          }
-          return { ...previous, [name]: value };
-        });
-        if (name === 'dni' && value.trim() !== dni) {
+        const dniChanged = name === 'dni' && value.trim() !== dni;
+        setValues((previous) => ({
+          ...previous,
+          ...(dniChanged && matchedGuest && contactValues()),
+          [name]: value,
+        }));
+        if (dniChanged) {
           setLookup(null);
           searchAgain(0);
         }
@@ -69,40 +79,40 @@ export default function GuestForm({ guest, checkIn, rooms, onSave, onCancel, bus
   return (
     <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();
-      onSave(rooms ? { ...values, habitacion_id: Number(values.habitacion_id) || null } : values);
+      if (submitDisabled) return;
+      onSave(values);
     }}>
       <fieldset disabled={busy}>
         <div className={styles.search}>
-          <Field label="DNI"><input {...control('dni')} inputMode="numeric" maxLength={20} autoFocus={checkIn} /></Field>
-          {checkIn && <Button onClick={() => searchAgain((value) => value + 1)} disabled={!dni}>Buscar DNI</Button>}
+          <Field label="DNI"><input {...control('dni')} inputMode="numeric" maxLength={20} autoFocus={lookupEnabled} /></Field>
+          {lookupEnabled && <Button onClick={() => searchAgain((value) => value + 1)} disabled={!dni}>Buscar DNI</Button>}
         </div>
-        {checkIn && dni === lookup?.dni && <Feedback error={lookup.error}>{lookup.message}</Feedback>}
-        <div className={styles.grid}>
-          {textFields.map(([name, label, required]) => (
-            <Field key={name} label={label}><input {...control(name)} required={required} type={name === 'telefono' ? 'tel' : 'text'} /></Field>
-          ))}
-        </div>
-        <Field label="Dirección"><input {...control('direccion')} /></Field>
-        {rooms && (
-          <Field label="Habitación">
-            <select {...control('habitacion_id')}>
-              <option value="">Sin asignar</option>
-              {guest?.habitacion_id && <option value={guest.habitacion_id}>Habitación {guest.habitacion_numero} (actual)</option>}
-              {rooms.filter((room) => room.id !== guest?.habitacion_id).map((room) => (
-                <option key={room.id} value={room.id}>Habitación {room.numero} · Piso {room.piso}</option>
-              ))}
-            </select>
-          </Field>
+        {lookupPending && <Feedback>Buscando DNI…</Feedback>}
+        {lookupEnabled && dni === lookup?.dni && (
+          matchedGuest ? (
+            <div className={styles.lookupResult}>
+              <p role="status">Cliente encontrado: <strong>{matchedGuest.nombre} {matchedGuest.apellido}</strong></p>
+              {onOpenGuest && <Button onClick={() => onOpenGuest(matchedGuest)}>Abrir ficha</Button>}
+            </div>
+          ) : <Feedback error={lookup.error}>DNI sin registrar. Completá el nombre y el apellido.</Feedback>
         )}
         <div className={styles.grid}>
-          <Field label="Desde"><input {...control('hospedaje_desde')} type="date" /></Field>
-          <Field label="Hasta"><input {...control('hospedaje_hasta')} type="date" min={values.hospedaje_desde || undefined} /></Field>
+          {textFields.map(([name, label, required]) => (
+            <Field key={name} label={label}>
+              <input {...control(name)} required={required} readOnly={openExisting} type={name === 'telefono' ? 'tel' : 'text'} />
+            </Field>
+          ))}
         </div>
+        {showStay && (
+          <div className={styles.grid}>
+            <Field label="Desde"><input {...control('hospedaje_desde')} type="date" /></Field>
+            <Field label="Hasta"><input {...control('hospedaje_hasta')} type="date" min={values.hospedaje_desde || undefined} /></Field>
+          </div>
+        )}
       </fieldset>
       <Actions>
         <Button onClick={onCancel} disabled={busy}>Cancelar</Button>
-        {children}
-        <Button variant="primary" type="submit" disabled={busy}>{checkIn ? 'Check-in' : 'Guardar'}</Button>
+        {!openExisting && <Button variant="primary" type="submit" disabled={submitDisabled}>{checkIn ? 'Check-in' : 'Guardar'}</Button>}
       </Actions>
     </form>
   );

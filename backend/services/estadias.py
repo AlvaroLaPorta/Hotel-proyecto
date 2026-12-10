@@ -2,7 +2,7 @@ from datetime import date
 
 from ..database import db, write_transaction
 from ..models import Cliente, Estadia, Habitacion
-from .common import get_or_missing
+from .common import ApiError, get_or_missing
 from .habitaciones import active_guests, sync_availability, verify_assignment
 
 
@@ -21,6 +21,7 @@ def record_stay(guest):
             habitacion_numero=room.numero if room else None,
             desde=guest.hospedaje_desde,
             hasta=guest.hospedaje_hasta,
+            ingreso_id=guest.ingreso_id,
         ))
 
 
@@ -31,6 +32,8 @@ def assign_guest(guest, room):
         verify_assignment(room)
     if guest.activo and previous_id != next_id:
         record_stay(guest)
+    if previous_id != next_id:
+        guest.ingreso = None
 
     guest.habitacion = room
     guest.activo = room is not None
@@ -50,6 +53,7 @@ def close_stays(guests):
         record_stay(guest)
         guest.activo = False
         guest.habitacion = None
+        guest.ingreso = None
     db.session.flush()
     for room in Habitacion.query.filter(Habitacion.id.in_(room_ids)):
         sync_availability(room)
@@ -68,16 +72,24 @@ def expire_stays():
         close_stays(expired_guests().all())
 
 
-def checkout_guest(guest_id):
+def checkout_guest(guest_id, *, expected_room_id=None):
     guest = get_or_missing(Cliente, guest_id)
+    if expected_room_id is not None and (not guest.activo or guest.habitacion_id != expected_room_id):
+        raise ApiError('El huésped ya no está alojado en esa habitación.', 409)
     room = db.session.get(Habitacion, guest.habitacion_id) if guest.habitacion_id else None
     close_stays([guest])
     return room
 
 
-def checkout_room(room_id):
+def checkout_room(room_id, *, expected_guest_ids=None):
     room = get_or_missing(Habitacion, room_id)
-    close_stays(active_guests(room.id).all())
+    guests = active_guests(room.id).all()
+    if expected_guest_ids is not None:
+        if not isinstance(expected_guest_ids, list) or any(type(guest_id) is not int for guest_id in expected_guest_ids):
+            raise ApiError('Revisá la lista de huéspedes')
+        if sorted(expected_guest_ids) != sorted(guest.id for guest in guests):
+            raise ApiError('Cambió la ocupación de la habitación. Revisá los huéspedes e intentá de nuevo.', 409)
+    close_stays(guests)
     sync_availability(room)
     return room
 

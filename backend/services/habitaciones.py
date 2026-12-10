@@ -32,12 +32,15 @@ def sync_availability(room):
     room.disponible = not room.en_mantenimiento and not active_guests(room.id).count()
 
 
-def verify_assignment(room):
+def verify_assignment(room, people=1, *, vacant=False):
     if room.en_mantenimiento:
         raise ApiError('Habitación en mantenimiento')
     if room.numero in SPECIAL_ROOMS:
         raise ApiError('Habitación especial, no disponible')
-    if active_guests(room.id).count() >= room.capacidad:
+    occupied = active_guests(room.id).count()
+    if vacant and occupied:
+        raise ApiError('La habitación ya está ocupada. Elegí otra habitación.', 409)
+    if occupied + people > room.capacidad:
         raise ApiError(f'Habitación llena (máx {room.capacidad} huéspedes)')
 
 

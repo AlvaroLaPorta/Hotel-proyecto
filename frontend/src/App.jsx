@@ -4,11 +4,13 @@ import Clientes from './screens/clientes/Clientes';
 import Configuracion from './screens/configuracion/Configuracion';
 import Habitaciones from './screens/habitaciones/Habitaciones';
 import Inicio from './screens/inicio/Inicio';
+import Recepcion from './screens/recepcion/Recepcion';
 import styles from './App.module.css';
 
 const pages = [
   { path: '/', label: 'Inicio', Screen: Inicio },
   { path: '/habitaciones', label: 'Habitaciones', Screen: Habitaciones },
+  { path: '/recepcion', label: 'Check-in / Check-out', Screen: Recepcion },
   { path: '/clientes', label: 'Clientes', Screen: Clientes },
   { path: '/configuracion', label: 'Configuración', Screen: Configuracion },
 ];

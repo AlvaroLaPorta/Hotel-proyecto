@@ -20,18 +20,22 @@ Aplicación de escritorio para recepción. Permite consultar los planos de los d
 │   │   ├── components/          # Formularios, botones y diálogos reutilizables
 │   │   ├── hooks/               # Lecturas y operaciones de la API
 │   │   ├── screens/             # Inicio, Habitaciones, Clientes y Configuración
-│   │   └── styles/              # Tema, preferencias y variables CSS globales
+│   │   ├── styles/              # Tema, preferencias y variables CSS globales
+│   │   └── utils/               # Utilidades compartidas (fechas)
 │   ├── tests/                   # Recorrido de recepción y prueba de Electron
 │   └── package-lock.json
 ├── electron/
 │   ├── main.js                  # Arranque y cierre de Flask
-│   ├── hotel-karim.spec         # Receta de PyInstaller
 │   └── package-lock.json
+├── packaging/
+│   └── hotel-karim.spec         # Receta de PyInstaller
+├── scripts/
+│   └── seed.py                  # Completa el segundo piso en una base compatible
 ├── tests/                       # Pruebas de API y de reapertura de SQLite
+├── docs/                        # Planes funcionales
 ├── archive/                     # Prototipos independientes
 ├── requirements.txt
-├── requirements-build.txt
-└── seed.py                      # Completa el segundo piso en una base compatible
+└── requirements-build.txt
 ```
 
 La estructura toma de Encontrarte Infusiones la separación entre pantallas, componentes, API y estilos compartidos, y entre rutas y servicios. Los CSS Modules encapsulan los estilos de cada pantalla y componente. Flask sirve la misma entrada de Vite en las cuatro rutas y conserva las rutas y formatos de respuesta de `/api`.
@@ -125,7 +129,7 @@ $python = ".\.venv\Scripts\python.exe"
 npm.cmd ci --prefix frontend
 npm.cmd ci --prefix electron
 npm.cmd run build --prefix frontend
-& $python -m PyInstaller --noconfirm --clean --distpath electron/dist/flask-server --workpath electron/build-temp electron/hotel-karim.spec
+& $python -m PyInstaller --noconfirm --clean --distpath electron/dist/flask-server --workpath electron/build-temp packaging/hotel-karim.spec
 npm.cmd run dist --prefix electron
 ```
 

@@ -39,13 +39,17 @@ class ReceptionTest(TestCase):
     def test_reception_guest_lookup_checkin_checkout_and_history(self):
         dni = '99000101'
         self.assertEqual(self.client.get(f'/api/clientes/buscar-dni/{dni}').get_json(), {'found': False})
-        created = self.client.post('/api/clientes', json=self.payload(dni))
+        created = self.client.post('/api/clientes?solo_nuevo=1', json=self.payload(dni, direccion='Calle de prueba'))
         self.assertEqual(created.status_code, 201)
         guest_id = created.get_json()['id']
+        self.assertNotIn('direccion', created.get_json())
         self.assertEqual(self.guest(dni)['id'], guest_id)
         checked_in = self.client.post('/api/checkin', json={'dni': dni, 'habitacion_id': self.rooms[11]})
         self.assertEqual(checked_in.status_code, 201)
         self.assertEqual(checked_in.get_json()['cantidad_huespedes'], 1)
+        duplicate = self.client.post('/api/clientes?solo_nuevo=1', json=self.payload(dni, nombre='Otro nombre'))
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(self.guest(dni)['nombre'], 'Alicia')
         self.assertEqual(self.guest(dni)['habitacion_numero'], 11)
         checkout = self.client.post(f'/api/checkout-guest/{guest_id}')
         self.assertTrue(checkout.get_json()['disponible'])
@@ -69,6 +73,51 @@ class ReceptionTest(TestCase):
         self.assertEqual(self.checkin(1, '99000201').status_code, 201)
         self.assertEqual(self.history('99000201')['total_estadias'], 0)
         self.assertEqual(self.room(1)['cantidad_huespedes'], 2)
+
+    def test_group_checkin_keeps_the_holder_and_saves_only_people_who_stay(self):
+        holder = self.client.post('/api/clientes', json=self.payload('99000801')).get_json()
+        registered = self.client.post('/api/clientes', json=self.payload('99000802')).get_json()
+        new_companion = {'dni': '99000803', 'nombre': 'María', 'apellido': 'Prueba'}
+        start = (date.today() - timedelta(days=1)).isoformat()
+        end = (date.today() + timedelta(days=2)).isoformat()
+        data = {
+            'titular_id': holder['id'], 'titular_se_hospeda': True,
+            'habitacion_id': self.rooms[1], 'hospedaje_desde': start, 'hospedaje_hasta': end,
+            'huespedes': [{'dni': registered['dni']}, new_companion],
+        }
+        self.assertEqual(self.client.post('/api/checkin-grupal', json=data).status_code, 400)
+        self.assertEqual(self.client.get('/api/clientes/buscar-dni/99000803').get_json(), {'found': False})
+        self.assertTrue(self.room(1)['disponible'])
+
+        data['titular_se_hospeda'] = False
+        response = self.client.post('/api/checkin-grupal', json=data)
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(self.guest(holder['dni'])['habitacion_id'])
+        guests = response.get_json()['clientes_activos']
+        self.assertEqual({guest['dni'] for guest in guests}, {registered['dni'], new_companion['dni']})
+        booking = guests[0]['ingreso']
+        self.assertEqual(booking['dni_titular'], holder['dni'])
+        self.assertEqual(guests[1]['ingreso'], booking)
+        self.assertEqual(self.client.post('/api/checkin-grupal', json=data).status_code, 409)
+
+        room_id = self.rooms[1]
+        self.assertEqual(self.client.post(f"/api/checkout-guest/{registered['id']}", json={
+            'habitacion_id': self.rooms[11],
+        }).status_code, 409)
+        self.assertEqual(self.client.post(f'/api/checkout/{room_id}', json={
+            'huespedes_ids': [registered['id']],
+        }).status_code, 409)
+        self.assertEqual(self.client.post(f'/api/checkout/{room_id}', json={
+            'huespedes_ids': [guest['id'] for guest in guests],
+        }).status_code, 200)
+        self.assertTrue(self.room(1)['disponible'])
+        for guest in guests:
+            history = self.history(guest['dni'])
+            self.assertIsNone(history['cliente']['ingreso'])
+            self.assertEqual(history['total_estadias'], 1)
+            stay = history['estadias'][0]
+            self.assertEqual((stay['desde'], stay['hasta'], stay['habitacion_numero']), (start, end, 1))
+            self.assertEqual(stay['ingreso'], booking)
 
     def test_concurrent_checkins_do_not_overbook(self):
         room_id = self.rooms[1]

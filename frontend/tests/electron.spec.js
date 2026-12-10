@@ -62,7 +62,10 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
       external.push(route.request().url());
       return route.abort();
     });
-    for (const [path, title] of [['habitaciones', 'Habitaciones'], ['clientes', 'Clientes'], ['configuracion', 'Configuración']]) {
+    for (const [path, title] of [
+      ['habitaciones', 'Habitaciones'], ['clientes', 'Clientes'],
+      ['recepcion', 'Check-in / Check-out'], ['configuracion', 'Configuración'],
+    ]) {
       await reopened.goto(`${origin}/${path}`);
       await reopened.reload();
       await expect(reopened.getByRole('heading', { name: title, exact: true })).toBeVisible();

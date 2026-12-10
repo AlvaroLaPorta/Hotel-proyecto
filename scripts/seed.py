@@ -1,4 +1,11 @@
 """Complete the second floor of a compatible single-floor database."""
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from app import create_app
 from backend.database import write_transaction, seed_rooms
 from backend.models import Habitacion

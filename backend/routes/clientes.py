@@ -13,7 +13,10 @@ def list_guests():
     per_page = request.args.get('per_page', 10, type=int)
     if per_page < 1:
         raise ApiError('La cantidad por página debe ser al menos 1')
-    filters = {key: request.args.get(key, '').strip() for key in ('nombre', 'empresa', 'telefono', 'dni')}
+    filters = {
+        key: request.args.get(key, '').strip()
+        for key in ('nombre', 'empresa', 'telefono', 'dni', 'dni_exacto')
+    }
     guests, total = clientes.list_guests(filters, page, per_page)
     return jsonify(clientes=[guest.to_dict() for guest in guests], total=total,
                    page=page, pages=(total + per_page - 1) // per_page)
@@ -28,7 +31,9 @@ def find_guest(dni):
 @bp.post('/clientes')
 def create_guest():
     with write_transaction():
-        guest, created = clientes.save_guest(request.get_json() or {})
+        guest, created = clientes.save_guest(
+            request.get_json() or {}, require_new=request.args.get('solo_nuevo') == '1',
+        )
         result = guest.to_dict()
     return jsonify(result), 201 if created else 200
 

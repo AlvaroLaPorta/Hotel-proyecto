@@ -32,6 +32,7 @@ class DatabaseStartupTest(TestCase):
         with closing(sqlite3.connect(installed)) as conn, conn:
             # The old check-in endpoint could leave a vacated room marked unavailable after a move.
             conn.execute('UPDATE habitaciones SET disponible = 0 WHERE numero = 13')
+            conn.execute("UPDATE clientes SET direccion = 'Dirección anterior' WHERE dni = '99001000'")
         with patch.dict(os.environ, {'APPDATA': str(self.folder), 'HOTEL_DB_PATH': ''}), patch.object(sys, 'frozen', True, create=True):
             self.assertEqual(database_path(), installed)
             updated_app = create_app({'TESTING': True})
@@ -39,6 +40,14 @@ class DatabaseStartupTest(TestCase):
             self.addCleanup(db.engine.dispose)
         updated = updated_app.test_client()
         guest = updated.get('/api/clientes/buscar-dni/99001000').get_json()['cliente']
+        self.assertNotIn('direccion', guest)
+        updated_guest = updated.put(f'/api/clientes/{guest["id"]}', json={
+            'telefono': '555-0100', 'direccion': 'Dirección nueva',
+        })
+        self.assertEqual(updated_guest.get_json()['telefono'], '555-0100')
+        with closing(sqlite3.connect(installed)) as conn:
+            address = conn.execute('SELECT direccion FROM clientes WHERE id = ?', (guest['id'],)).fetchone()
+        self.assertEqual(address, ('Dirección anterior',))
         history = updated.get(f'/api/clientes/{guest["id"]}/historial').get_json()
         self.assertEqual(history['estadias'][0]['habitacion_numero'], 1)
         rooms = {room['numero']: room for room in updated.get('/api/habitaciones?piso=2').get_json()}

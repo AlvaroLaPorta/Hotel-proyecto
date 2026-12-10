@@ -10,6 +10,7 @@ from sqlalchemy.engine import URL
 db = SQLAlchemy()
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LARGE_ROOMS = {3, 7, 10, 13, 17, 20}
+INGRESO_LINK_TABLES = ('clientes', 'estadias')
 
 
 def database_path():
@@ -45,6 +46,12 @@ def init_db(app):
         connection = db.session.connection()
         validate_schema(connection, path)
         db.metadata.create_all(connection)
+        schema = inspect(connection)
+        for table_name in INGRESO_LINK_TABLES:
+            if 'ingreso_id' not in {column['name'] for column in schema.get_columns(table_name)}:
+                connection.exec_driver_sql(
+                    f'ALTER TABLE {table_name} ADD COLUMN ingreso_id INTEGER REFERENCES ingresos (id)'
+                )
         if db.session.scalar(db.select(Habitacion.id).limit(1)) is None:
             seed_rooms(range(1, 21))
 
@@ -55,6 +62,8 @@ def validate_schema(connection, path):
         if schema.has_table(table.name):
             columns = {column['name'] for column in schema.get_columns(table.name)}
             missing = set(table.columns.keys()) - columns
+            if table.name in INGRESO_LINK_TABLES:
+                missing.discard('ingreso_id')
             if missing:
                 raise RuntimeError(
                     f'Base de datos incompatible en {path}. '

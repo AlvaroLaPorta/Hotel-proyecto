@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import GuestForm from '../../components/GuestForm';
 import { Actions, Button, Confirmation, Feedback, Modal } from '../../components/UI';
-import { formatDate } from '../../dates';
+import { formatDate } from '../../utils/dates';
 import { useAction } from '../../hooks/useAction';
 import { Status } from './FloorPlan';
 import RoomEditor from './RoomEditor';
@@ -73,7 +73,7 @@ export default function RoomDetails({ room, headingRef, onClose, onChange }) {
               return (
                 <li key={guest.id}>
                   <strong>{name}</strong>
-                  <span>{[guest.dni && `DNI ${guest.dni}`, guest.telefono, guest.empresa, guest.direccion].filter(Boolean).join(' · ')}</span>
+                  <span>{[guest.dni && `DNI ${guest.dni}`, guest.telefono, guest.empresa].filter(Boolean).join(' · ')}</span>
                   <span>Desde {formatDate(guest.hospedaje_desde)} · Hasta {formatDate(guest.hospedaje_hasta)}</span>
                   <Actions>
                     <Button onClick={() => changeView({ guest })} disabled={action.busy}>Editar</Button>
@@ -119,7 +119,7 @@ export default function RoomDetails({ room, headingRef, onClose, onChange }) {
               {view.confirm.question}
             </Confirmation>
           ) : (
-            <GuestForm guest={view.guest} checkIn={!view.guest} busy={action.busy} onCancel={() => changeView(null)}
+            <GuestForm guest={view.guest} checkIn={!view.guest} editStay busy={action.busy} onCancel={() => changeView(null)}
               onSave={(values) => view.guest
                 ? commit(() => api.saveGuest(view.guest.id, values), 'Datos del huésped actualizados.')
                 : commit(() => api.checkIn(room.id, values), 'Check-in realizado.')}

@@ -42,6 +42,17 @@ class Habitacion(db.Model):
         }
 
 
+class Ingreso(db.Model):
+    __tablename__ = 'ingresos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    titular = db.Column(db.String(201), nullable=False)
+    dni_titular = db.Column(db.String(20), nullable=True)
+
+    def to_dict(self):
+        return {'id': self.id, 'titular': self.titular, 'dni_titular': self.dni_titular}
+
+
 class Cliente(db.Model):
     __tablename__ = 'clientes'
 
@@ -51,10 +62,12 @@ class Cliente(db.Model):
     apellido = db.Column(db.String(100), nullable=False)
     telefono = db.Column(db.String(30), nullable=True)
     empresa = db.Column(db.String(150), nullable=True)
-    direccion = db.Column(db.String(250), nullable=True)
+    direccion = db.Column(db.String(250), nullable=True)  # Legacy data on installed databases.
     hospedaje_desde = db.Column(db.Date, nullable=True)
     hospedaje_hasta = db.Column(db.Date, nullable=True)
     habitacion_id = db.Column(db.Integer, db.ForeignKey('habitaciones.id'), nullable=True)
+    ingreso_id = db.Column(db.Integer, db.ForeignKey('ingresos.id'), nullable=True)
+    ingreso = db.relationship('Ingreso')
     activo = db.Column(db.Boolean, default=True)  # Currently checked in
     created_at = db.Column(db.DateTime, default=utc_now)
 
@@ -66,12 +79,12 @@ class Cliente(db.Model):
             'apellido': self.apellido,
             'telefono': self.telefono or '',
             'empresa': self.empresa or '',
-            'direccion': self.direccion or '',
             'hospedaje_desde': self.hospedaje_desde.isoformat() if self.hospedaje_desde else '',
             'hospedaje_hasta': self.hospedaje_hasta.isoformat() if self.hospedaje_hasta else '',
             'habitacion_id': self.habitacion_id,
             'habitacion_numero': self.habitacion.numero if self.habitacion else None,
             'activo': self.activo,
+            'ingreso': self.ingreso.to_dict() if self.ingreso else None,
             'created_at': self.created_at.isoformat() if self.created_at else '',
         }
 
@@ -86,6 +99,8 @@ class Estadia(db.Model):
     habitacion_numero = db.Column(db.Integer, nullable=True)
     desde = db.Column(db.Date, nullable=True)
     hasta = db.Column(db.Date, nullable=True)
+    ingreso_id = db.Column(db.Integer, db.ForeignKey('ingresos.id'), nullable=True)
+    ingreso = db.relationship('Ingreso')
     created_at = db.Column(db.DateTime, default=utc_now)
 
     cliente = db.relationship('Cliente', backref=db.backref('estadias', lazy=True, cascade='all, delete-orphan'))
@@ -97,6 +112,7 @@ class Estadia(db.Model):
             'habitacion_numero': self.habitacion_numero,
             'desde': self.desde.isoformat() if self.desde else '',
             'hasta': self.hasta.isoformat() if self.hasta else '',
+            'ingreso': self.ingreso.to_dict() if self.ingreso else None,
             'created_at': self.created_at.isoformat() if self.created_at else '',
         }
 

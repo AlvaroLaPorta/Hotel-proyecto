@@ -9,6 +9,7 @@ export default function Inicio() {
       <p>Gestión de hospedaje</p>
       <nav aria-label="Accesos de recepción" className={styles.cards}>
         <Link to="/habitaciones"><strong>Habitaciones</strong><span>Plano y gestión de huéspedes</span></Link>
+        <Link to="/recepcion"><strong>Check-in / Check-out</strong><span>Registrá ingresos y salidas</span></Link>
         <Link to="/clientes"><strong>Clientes</strong><span>Registro e historial de estadías</span></Link>
       </nav>
     </div>

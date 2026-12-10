@@ -56,6 +56,7 @@ def create_app(config=None):
 
     @app.get('/')
     @app.get('/habitaciones', strict_slashes=False)
+    @app.get('/recepcion', strict_slashes=False)
     @app.get('/clientes', strict_slashes=False)
     @app.get('/configuracion', strict_slashes=False)
     def frontend():
