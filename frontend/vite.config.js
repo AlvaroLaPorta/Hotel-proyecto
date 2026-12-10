@@ -7,7 +7,7 @@ export default defineConfig({
     host: '127.0.0.1',
     strictPort: true,
     proxy: {
-      '/api': `http://127.0.0.1:${process.env.FLASK_PORT || '5000'}`,
+      '/api': `http://127.0.0.1:${process.env.HOTEL_PORT || process.env.FLASK_PORT || '5000'}`,
     },
   },
 });

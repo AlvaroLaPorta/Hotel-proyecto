@@ -1,0 +1,194 @@
+const { guestById, guestQuery, serializeGuest } = require('../models');
+const { ApiError, getOrMissing, localDate, parseDate, utcTimestamp, validateDates } = require('./common');
+const { assignGuest } = require('./estadias');
+const { roomById, syncAvailability, verifyAssignment } = require('./habitaciones');
+
+const contactFields = ['nombre', 'apellido', 'telefono', 'empresa'];
+
+function listGuests(db, filters, page, perPage) {
+  const criteria = [];
+  const parameters = [];
+  if (filters.nombre) {
+    criteria.push("lower(c.nombre || ' ' || c.apellido) LIKE lower(?)");
+    parameters.push(`%${filters.nombre}%`);
+  }
+  if (filters.dni_exacto) {
+    criteria.push('c.dni = ?');
+    parameters.push(filters.dni_exacto);
+  }
+  for (const field of ['empresa', 'telefono', 'dni']) {
+    if (filters[field]) {
+      criteria.push(`lower(c.${field}) LIKE lower(?)`);
+      parameters.push(`%${filters[field]}%`);
+    }
+  }
+
+  const where = criteria.length ? ` WHERE ${criteria.join(' AND ')}` : '';
+  const { total } = db.prepare(`SELECT COUNT(*) AS total FROM clientes c${where}`).get(...parameters);
+  const offset = (page - 1) * perPage;
+  const guests = offset < total
+    ? db.prepare(`${guestQuery}${where} ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?`)
+      .all(...parameters, perPage, offset).map(serializeGuest)
+    : [];
+  return { clientes: guests, total, page, pages: Math.ceil(total / perPage) };
+}
+
+function findGuest(db, dni) {
+  return db.prepare(`${guestQuery} WHERE c.dni = ?`).get(dni.trim());
+}
+
+function normalizedDni(data) {
+  const value = data.dni || '';
+  if (typeof value !== 'string') throw new ApiError('El DNI debe ser un texto');
+  return value.trim() || null;
+}
+
+function contactValues(data, previous = {}) {
+  return contactFields.map((field) => {
+    const from = Object.hasOwn(data, field) ? data : previous;
+    const value = Object.hasOwn(from, field) ? from[field] : '';
+    if (value !== null && typeof value !== 'string') {
+      throw new ApiError(`El campo ${field} debe ser un texto`);
+    }
+    return value;
+  });
+}
+
+function insertGuest(db, dni, contact) {
+  const { lastInsertRowid } = db.prepare(`
+    INSERT INTO clientes (dni, nombre, apellido, telefono, empresa, activo, created_at)
+    VALUES (?, ?, ?, ?, ?, 0, ?)
+  `).run(dni, ...contact, utcTimestamp());
+  return guestById(db, lastInsertRowid);
+}
+
+function setContact(db, guestId, dni, contact) {
+  db.prepare('UPDATE clientes SET dni = ?, nombre = ?, apellido = ?, telefono = ?, empresa = ? WHERE id = ?')
+    .run(dni, ...contact, guestId);
+}
+
+function selectedRoom(db, roomId) {
+  if (!roomId) return null;
+  const room = roomById(db, roomId);
+  if (!room) throw new ApiError('Habitación no encontrada');
+  return room;
+}
+
+function createGuest(db, data, room, { fromPlan = false, requireNew = false } = {}) {
+  const dni = normalizedDni(data);
+  const existing = dni ? findGuest(db, dni) : undefined;
+  if (requireNew && existing) throw new ApiError('Ya existe un cliente con ese DNI', 409);
+  if (!(fromPlan && existing) && (!data.nombre || !data.apellido)) {
+    throw new ApiError('Nombre y apellido son obligatorios');
+  }
+
+  const start = parseDate(data.hospedaje_desde) || (room && !fromPlan ? localDate() : null);
+  const end = parseDate(data.hospedaje_hasta);
+  validateDates(start, end);
+  const contact = contactValues(data, fromPlan ? existing : undefined);
+  if (contact[0] === null || contact[1] === null) throw new ApiError('Nombre y apellido son obligatorios');
+  const guest = existing ?? insertGuest(db, dni, contact);
+
+  if (existing) setContact(db, guest.id, dni, contact);
+  assignGuest(db, guest, room);
+  db.prepare('UPDATE clientes SET hospedaje_desde = ?, hospedaje_hasta = ? WHERE id = ?').run(start, end, guest.id);
+  return { guest: serializeGuest(guestById(db, guest.id)), created: !existing };
+}
+
+function saveGuest(db, data, requireNew) {
+  return createGuest(db, data, selectedRoom(db, data.habitacion_id), { requireNew });
+}
+
+function checkin(db, data) {
+  const room = getOrMissing(roomById(db, data.habitacion_id));
+  createGuest(db, data, room, { fromPlan: true });
+  return roomById(db, room.id);
+}
+
+function checkinGroup(db, data) {
+  const start = parseDate(data.hospedaje_desde);
+  const end = parseDate(data.hospedaje_hasta);
+  const today = localDate();
+  if (!start || !end) throw new ApiError('Ingresá las fechas de entrada y salida');
+  if (start > today || end <= today) {
+    throw new ApiError('La entrada debe ser hoy o anterior y la salida debe ser posterior a hoy');
+  }
+  const { huespedes: companions, titular_se_hospeda: holderStays } = data;
+  if (!Array.isArray(companions) || typeof holderStays !== 'boolean') {
+    throw new ApiError('Indicá quiénes se hospedan');
+  }
+  const people = companions.length + Number(holderStays);
+  if (!people) throw new ApiError('Agregá por lo menos un huésped');
+  if (!Number.isSafeInteger(data.habitacion_id) || !Number.isSafeInteger(data.titular_id)) {
+    throw new ApiError('Elegí el titular de la reserva y la habitación');
+  }
+  const holder = guestById(db, data.titular_id);
+  if (!holder) throw new ApiError('El titular ya no está registrado. Volvé a buscarlo por DNI.', 409);
+  const room = roomById(db, data.habitacion_id);
+  if (!room) throw new ApiError('La habitación ya no está disponible', 409);
+  verifyAssignment(db, room, people, { vacant: true });
+
+  const guests = holderStays ? [holder] : [];
+  const usedDnis = new Set(holder.dni ? [holder.dni] : []);
+  for (const companion of companions) {
+    if (!companion || typeof companion !== 'object' || Array.isArray(companion)) {
+      throw new ApiError('Revisá los datos de los huéspedes');
+    }
+    const dni = normalizedDni(companion);
+    if (dni && usedDnis.has(dni)) throw new ApiError('El mismo DNI no puede figurar dos veces en el ingreso');
+    if (dni) usedDnis.add(dni);
+
+    let guest = dni ? findGuest(db, dni) : undefined;
+    if (!guest) {
+      const { nombre, apellido } = companion;
+      if (typeof nombre !== 'string' || !nombre.trim() || typeof apellido !== 'string' || !apellido.trim()) {
+        throw new ApiError('Completá el nombre y el apellido de cada huésped nuevo');
+      }
+      guest = insertGuest(db, dni, [nombre.trim(), apellido.trim(), null, null]);
+    }
+    guests.push(guest);
+  }
+
+  for (const guest of guests) {
+    if (guest.activo && guest.habitacion_id) {
+      throw new ApiError(`${guest.nombre} ${guest.apellido} ya tiene una estadía activa`, 409);
+    }
+  }
+  const { lastInsertRowid: bookingId } = db.prepare('INSERT INTO ingresos (titular, dni_titular) VALUES (?, ?)')
+    .run(`${holder.nombre} ${holder.apellido}`, holder.dni);
+  const setStay = db.prepare('UPDATE clientes SET ingreso_id = ?, hospedaje_desde = ?, hospedaje_hasta = ? WHERE id = ?');
+  for (const guest of guests) {
+    assignGuest(db, guest, room);
+    setStay.run(bookingId, start, end, guest.id);
+  }
+  return roomById(db, room.id);
+}
+
+function updateGuest(db, guestId, data) {
+  const guest = getOrMissing(guestById(db, guestId));
+  let start = Object.hasOwn(data, 'hospedaje_desde') ? parseDate(data.hospedaje_desde) : guest.hospedaje_desde;
+  const end = Object.hasOwn(data, 'hospedaje_hasta') ? parseDate(data.hospedaje_hasta) : guest.hospedaje_hasta;
+  if (Object.hasOwn(data, 'habitacion_id')) {
+    const room = selectedRoom(db, data.habitacion_id);
+    if (room && !start) start = localDate();
+    assignGuest(db, guest, room);
+  }
+  validateDates(start, end);
+  const contact = contactValues(data, guest);
+  if (['nombre', 'apellido'].some((field) => Object.hasOwn(data, field) && !data[field])) {
+    throw new ApiError('Nombre y apellido son obligatorios');
+  }
+  const dni = Object.hasOwn(data, 'dni') ? normalizedDni(data) : guest.dni;
+  setContact(db, guestId, dni, contact);
+  db.prepare('UPDATE clientes SET hospedaje_desde = ?, hospedaje_hasta = ? WHERE id = ?').run(start, end, guestId);
+  return serializeGuest(guestById(db, guestId));
+}
+
+function deleteGuest(db, guestId) {
+  const guest = getOrMissing(guestById(db, guestId));
+  db.prepare('DELETE FROM estadias WHERE cliente_id = ?').run(guestId);
+  db.prepare('DELETE FROM clientes WHERE id = ?').run(guestId);
+  if (guest.activo && guest.habitacion_id) syncAvailability(db, guest.habitacion_id);
+}
+
+module.exports = { checkin, checkinGroup, deleteGuest, findGuest, listGuests, saveGuest, updateGuest };

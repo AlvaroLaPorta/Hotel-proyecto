@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const origin = 'http://127.0.0.1:5000';
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const requireElectron = createRequire(join(root, 'electron', 'package.json'));
+const requireElectron = createRequire(join(root, 'package.json'));
 const legacyPreferences = {
   'hk-theme': 'dark',
   'hk-font-size': 'large',
@@ -29,7 +29,7 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
   const settings = {
     executablePath: requireElectron('electron'),
     chromiumSandbox: process.env.HOTEL_TEST_SANDBOX === '1',
-    args: [join(root, 'electron'), `--user-data-dir=${profile}`],
+    args: [root, `--user-data-dir=${profile}`],
     env,
   };
   let desktop;

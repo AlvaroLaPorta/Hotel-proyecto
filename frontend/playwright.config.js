@@ -13,9 +13,9 @@ export default defineConfig({
     channel: process.env.HOTEL_TEST_BROWSER || undefined,
   },
   webServer: {
-    command: `${process.platform === 'win32' ? 'python' : 'python3'} -m tests.serve_test`,
+    command: 'node tests/serve-test.js',
     cwd: fileURLToPath(new URL('../', import.meta.url)),
-    env: { FLASK_PORT: String(port), HOTEL_ELECTRON_TOKEN: '' },
+    env: { HOTEL_PORT: String(port) },
     url: `${baseURL}/api/health`,
   },
 });
