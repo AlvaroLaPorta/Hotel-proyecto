@@ -1,0 +1,10 @@
+.panel {
+  display: grid;
+  gap: .8rem;
+  max-width: 34rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.panel p { color: var(--muted); }

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import NotFound
 
 from .database import PROJECT_ROOT, database_path, init_db
-from .routes import clientes, estadias, habitaciones
+from .routes import clientes, configuracion, estadias, habitaciones
 from .services.common import ApiError
 from .services.estadias import expire_stays
 
@@ -24,7 +24,7 @@ def create_app(config=None):
 
     api = Blueprint('api', __name__, url_prefix='/api')
     api.before_request(expire_stays)
-    for routes in (clientes, habitaciones, estadias):
+    for routes in (clientes, habitaciones, estadias, configuracion):
         api.register_blueprint(routes.bp)
     app.register_blueprint(api)
 

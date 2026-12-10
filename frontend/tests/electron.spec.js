@@ -64,7 +64,7 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
     });
     for (const [path, title] of [
       ['habitaciones', 'Habitaciones'], ['clientes', 'Clientes'],
-      ['recepcion', 'Check-in / Check-out'], ['configuracion', 'Configuración'],
+      ['recepcion', 'Estadía'], ['configuracion', 'Configuración'],
     ]) {
       await reopened.goto(`${origin}/${path}`);
       await reopened.reload();
@@ -72,7 +72,7 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
       await expect(reopened.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: title, exact: true })).toHaveAttribute('aria-current', 'page');
     }
     await expect(reopened.locator('html')).toHaveCSS('color-scheme', 'light');
-    await expect(reopened.locator('html')).toHaveCSS('font-size', '14px');
+    await expect(reopened.locator('html')).toHaveCSS('font-size', '16px');
     expect(await reopened.evaluate((keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])), Object.keys(legacyPreferences))).toEqual(legacyPreferences);
     await reopened.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Habitaciones' }).click();
     await expect(reopened.getByRole('button', { name: /^Habitación 01 Disponible/ })).toBeVisible();

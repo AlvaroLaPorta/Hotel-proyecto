@@ -28,6 +28,11 @@ def find_guest(dni):
     return jsonify(found=True, cliente=guest.to_dict()) if guest is not None else jsonify(found=False)
 
 
+@bp.get('/clientes/dni-duplicados')
+def duplicate_dnis():
+    return jsonify(clientes=clientes.duplicate_dni_groups())
+
+
 @bp.post('/clientes')
 def create_guest():
     with write_transaction():

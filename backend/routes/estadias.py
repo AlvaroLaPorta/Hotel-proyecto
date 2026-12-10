@@ -47,3 +47,8 @@ def checkout_all():
     with write_transaction():
         released = estadias.checkout_all()
     return jsonify(ok=True, liberadas=released)
+
+
+@bp.get('/proximas-salidas')
+def upcoming_departures():
+    return jsonify(estadias.upcoming_departures())

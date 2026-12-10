@@ -65,3 +65,18 @@ class DatabaseStartupTest(TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Base de datos incompatible.*Faltan columnas en clientes'):
             create_app({'DATABASE_PATH': path})
         self.assertEqual(path.read_bytes(), before)
+
+    def test_migrates_estadia_actual_checkout_column(self):
+        path = self.folder / 'recepcion.db'
+        app = create_app({'TESTING': True, 'DATABASE_PATH': path})
+        with app.app_context():
+            db.engine.dispose()
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute('ALTER TABLE estadias DROP COLUMN salida_real')
+
+        updated = create_app({'TESTING': True, 'DATABASE_PATH': path})
+        with updated.app_context():
+            db.engine.dispose()
+        with closing(sqlite3.connect(path)) as conn:
+            columns = {row[1] for row in conn.execute('PRAGMA table_info(estadias)')}
+        self.assertIn('salida_real', columns)

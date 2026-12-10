@@ -1,5 +1,7 @@
 from datetime import date
 
+from sqlalchemy import func
+
 from ..database import db
 from ..models import Cliente, Habitacion, Ingreso
 from .common import ApiError, get_or_missing, parse_date, validate_dates
@@ -17,11 +19,14 @@ def list_guests(filters, page, per_page):
         query = query.filter(full_name.ilike(f'%{name}%'))
     dni = filters.get('dni_exacto')
     if dni:
-        query = query.filter(Cliente.dni == dni)
+        query = query.filter(normalized_dni_expression() == normalize_dni(dni))
     for field in ('empresa', 'telefono', 'dni'):
         value = filters.get(field)
         if value:
-            query = query.filter(getattr(Cliente, field).ilike(f'%{value}%'))
+            if field == 'dni':
+                query = query.filter(normalized_dni_expression().ilike(f'%{normalize_dni(value)}%'))
+            else:
+                query = query.filter(getattr(Cliente, field).ilike(f'%{value}%'))
 
     total = query.count()
     guests = (query.order_by(Cliente.created_at.desc(), Cliente.id.desc())
@@ -29,15 +34,46 @@ def list_guests(filters, page, per_page):
     return guests, total
 
 
+def normalized_dni_expression():
+    return func.replace(func.replace(Cliente.dni, '.', ''), ' ', '')
+
+
+def normalize_dni(value):
+    if not isinstance(value, str):
+        raise ApiError('El DNI debe ser un texto')
+    normalized = ''.join(value.split()).replace('.', '')
+    return normalized or None
+
+
 def find_guest(dni):
-    return Cliente.query.filter_by(dni=dni.strip()).first()
+    normalized = normalize_dni(dni)
+    if not normalized:
+        return None
+    matches = Cliente.query.filter(normalized_dni_expression() == normalized).all()
+    if len(matches) > 1:
+        raise ApiError('Hay varios clientes con este DNI. Revisá los registros antes de continuar.', 409)
+    return matches[0] if matches else None
+
+
+def duplicate_dni_groups():
+    groups = {}
+    for guest in Cliente.query.filter(Cliente.dni.is_not(None)).order_by(Cliente.id):
+        normalized = normalize_dni(guest.dni)
+        if normalized:
+            groups.setdefault(normalized, []).append(guest)
+    return [{
+        'dni': dni,
+        'clientes': [{
+            'id': guest.id,
+            'dni': guest.dni,
+            'nombre': guest.nombre,
+            'apellido': guest.apellido,
+        } for guest in guests],
+    } for dni, guests in groups.items() if len(guests) > 1]
 
 
 def normalized_dni(data):
-    value = data.get('dni') or ''
-    if not isinstance(value, str):
-        raise ApiError('El DNI debe ser un texto')
-    return value.strip() or None
+    return normalize_dni(data.get('dni') or '')
 
 
 def set_contact(guest, data, *, replace=False):

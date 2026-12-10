@@ -1,6 +1,8 @@
 import os
 import sys
+import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from flask_sqlalchemy import SQLAlchemy
@@ -11,6 +13,7 @@ db = SQLAlchemy()
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LARGE_ROOMS = {3, 7, 10, 13, 17, 20}
 INGRESO_LINK_TABLES = ('clientes', 'estadias')
+ESTADIA_MIGRATION_COLUMNS = ('salida_real',)
 
 
 def database_path():
@@ -21,6 +24,28 @@ def database_path():
         appdata = Path(os.environ.get('APPDATA') or Path.home())
         return appdata / 'Hotel Karim' / 'BASE DE DATOS - NO TOCAR' / 'hotel.db'
     return PROJECT_ROOT / 'hotel.db'
+
+
+def create_backup(source):
+    source = Path(source).resolve()
+    directory = source.parent / 'RESPALDOS'
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f'hotel-{datetime.now().strftime("%Y%m%d-%H%M%S-%f")}.db'
+    completed = False
+    source_db = target_db = None
+    try:
+        source_db = sqlite3.connect(source)
+        target_db = sqlite3.connect(target)
+        source_db.backup(target_db)
+        completed = True
+    finally:
+        if target_db is not None:
+            target_db.close()
+        if source_db is not None:
+            source_db.close()
+        if not completed:
+            target.unlink(missing_ok=True)
+    return target
 
 
 @contextmanager
@@ -52,6 +77,11 @@ def init_db(app):
                 connection.exec_driver_sql(
                     f'ALTER TABLE {table_name} ADD COLUMN ingreso_id INTEGER REFERENCES ingresos (id)'
                 )
+        for column_name in ESTADIA_MIGRATION_COLUMNS:
+            if column_name not in {column['name'] for column in schema.get_columns('estadias')}:
+                connection.exec_driver_sql(
+                    f'ALTER TABLE estadias ADD COLUMN {column_name} DATETIME'
+                )
         if db.session.scalar(db.select(Habitacion.id).limit(1)) is None:
             seed_rooms(range(1, 21))
 
@@ -64,6 +94,8 @@ def validate_schema(connection, path):
             missing = set(table.columns.keys()) - columns
             if table.name in INGRESO_LINK_TABLES:
                 missing.discard('ingreso_id')
+            if table.name == 'estadias':
+                missing.difference_update(ESTADIA_MIGRATION_COLUMNS)
             if missing:
                 raise RuntimeError(
                     f'Base de datos incompatible en {path}. '

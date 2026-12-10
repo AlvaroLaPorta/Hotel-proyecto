@@ -99,6 +99,7 @@ class Estadia(db.Model):
     habitacion_numero = db.Column(db.Integer, nullable=True)
     desde = db.Column(db.Date, nullable=True)
     hasta = db.Column(db.Date, nullable=True)
+    salida_real = db.Column(db.DateTime, nullable=True)
     ingreso_id = db.Column(db.Integer, db.ForeignKey('ingresos.id'), nullable=True)
     ingreso = db.relationship('Ingreso')
     created_at = db.Column(db.DateTime, default=utc_now)
@@ -112,6 +113,7 @@ class Estadia(db.Model):
             'habitacion_numero': self.habitacion_numero,
             'desde': self.desde.isoformat() if self.desde else '',
             'hasta': self.hasta.isoformat() if self.hasta else '',
+            'salida_real': self.salida_real.isoformat() if self.salida_real else '',
             'ingreso': self.ingreso.to_dict() if self.ingreso else None,
             'created_at': self.created_at.isoformat() if self.created_at else '',
         }

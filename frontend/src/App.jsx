@@ -10,7 +10,7 @@ import styles from './App.module.css';
 const pages = [
   { path: '/', label: 'Inicio', Screen: Inicio },
   { path: '/habitaciones', label: 'Habitaciones', Screen: Habitaciones },
-  { path: '/recepcion', label: 'Check-in / Check-out', Screen: Recepcion },
+  { path: '/recepcion', label: 'Estadía', Screen: Recepcion },
   { path: '/clientes', label: 'Clientes', Screen: Clientes },
   { path: '/configuracion', label: 'Configuración', Screen: Configuracion },
 ];

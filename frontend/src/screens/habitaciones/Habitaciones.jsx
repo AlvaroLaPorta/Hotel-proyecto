@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { api } from '../../api/client';
 import { Button, Confirmation, Feedback, Modal, PageHeading } from '../../components/UI';
 import { useAction } from '../../hooks/useAction';
@@ -10,12 +11,13 @@ import { roomStatus, statusLabels } from './roomStatus';
 import styles from './Habitaciones.module.css';
 
 export default function Habitaciones() {
+  const location = useLocation();
   const resource = useResource('/habitaciones', { refreshMs: 60_000 });
   const { data: rooms = [], error, loading, reload } = resource;
   const [floor, setFloor] = useState(1);
   const [perspective, setPerspective] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
-  const [highlightedStatus, setHighlightedStatus] = useState(null);
+  const [highlightedStatus, setHighlightedStatus] = useState(location.state?.highlightedStatus ?? null);
   const [showReset, setShowReset] = useState(false);
   const [notice, setNotice] = useState('');
   const plan = useRef(null);

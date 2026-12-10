@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, timedelta
 
 from ..database import db, write_transaction
-from ..models import Cliente, Estadia, Habitacion
+from ..models import Cliente, Estadia, Habitacion, utc_now
 from .common import ApiError, get_or_missing
 from .habitaciones import active_guests, sync_availability, verify_assignment
 
@@ -10,6 +10,43 @@ def history(guest_id):
     guest = get_or_missing(Cliente, guest_id)
     stays = Estadia.query.filter_by(cliente_id=guest_id).order_by(Estadia.desde.desc(), Estadia.id.desc()).all()
     return guest, stays
+
+
+def upcoming_departures():
+    today = date.today()
+    limit = today + timedelta(days=7)
+    active = Cliente.query.filter(
+        Cliente.activo.is_(True),
+        Cliente.hospedaje_hasta.is_not(None),
+        Cliente.hospedaje_hasta >= today,
+        Cliente.hospedaje_hasta <= limit,
+    ).order_by(Cliente.hospedaje_hasta, Cliente.id).all()
+    completed = Estadia.query.join(Cliente).filter(
+        Cliente.activo.is_(False),
+        Estadia.hasta.is_not(None),
+        Estadia.hasta >= today,
+        Estadia.hasta <= limit,
+    ).order_by(Estadia.hasta, Estadia.id).all()
+
+    departures = [{
+        'id': guest.id,
+        'tipo': 'activa',
+        'habitacion_numero': guest.habitacion.numero if guest.habitacion else None,
+        'nombre': guest.nombre,
+        'apellido': guest.apellido,
+        'fecha': guest.hospedaje_hasta.isoformat(),
+        'registrada': False,
+    } for guest in active]
+    departures.extend({
+        'id': stay.id,
+        'tipo': 'registrada',
+        'habitacion_numero': stay.habitacion_numero,
+        'nombre': stay.cliente.nombre,
+        'apellido': stay.cliente.apellido,
+        'fecha': stay.hasta.isoformat(),
+        'registrada': True,
+    } for stay in completed)
+    return sorted(departures, key=lambda departure: (departure['fecha'], departure['id']))
 
 
 def record_stay(guest):
@@ -21,6 +58,7 @@ def record_stay(guest):
             habitacion_numero=room.numero if room else None,
             desde=guest.hospedaje_desde,
             hasta=guest.hospedaje_hasta,
+            salida_real=utc_now(),
             ingreso_id=guest.ingreso_id,
         ))
 

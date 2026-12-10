@@ -96,6 +96,10 @@ En PowerShell, conservá el `HOTEL_DB_PATH` temporal definido en esa terminal y 
 
 `HOTEL_DB_PATH` permite seleccionar explícitamente un archivo de prueba. Las copias locales y los archivos auxiliares de SQLite están excluidos del seguimiento de Git. Si actualizás desde un checkout anterior, copiá las bases que quieras conservar antes de actualizar Git. Para respaldar la base instalada, cerrá la aplicación y copiá el directorio de datos.
 
+La búsqueda por DNI acepta puntos y espacios, conserva los ceros iniciales y compara variantes equivalentes. Si la base contiene varios clientes con el mismo DNI normalizado, la búsqueda informa el conflicto para revisarlo antes de modificar registros existentes.
+
+Desde Configuración podés crear una copia SQLite completa. Se guarda en `RESPALDOS`, junto al archivo de base actual, y la aplicación muestra la ruta de la copia creada. La opción de restauración se incorpora por separado después de probar la recuperación.
+
 Electron conserva el perfil predeterminado que corresponde al nombre de la aplicación y al origen `http://127.0.0.1:5000`. La interfaz usa el modo claro y la paleta del hotel. Conserva las claves `hk-*` guardadas por versiones previas en el perfil aunque por ahora el aspecto se define en CSS y Configuración queda reservada para un uso futuro. [Referencia de perfiles de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
 
 Los archivos `archive/index.html` y `archive/hotel_plano.py` son planos de demostración con datos definidos en el propio código. En el historial revisado, Flask usaba `templates/index.html` para Inicio y Electron cargaba la URL de Flask. El prototipo PySide6 puede ejecutarse por separado con `python archive/hotel_plano.py` en un entorno con PySide6.

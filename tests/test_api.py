@@ -1,12 +1,15 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
 from unittest import TestCase
+import sqlite3
 
 from app import create_app
 from backend.database import db
+from backend.models import Cliente
 
 
 class ReceptionTest(TestCase):
@@ -60,6 +63,52 @@ class ReceptionTest(TestCase):
         self.assertEqual(self.client.post(f'/api/checkout-guest/{guest_id}').get_json(), {'ok': True})
         self.assertEqual(self.history(dni)['total_estadias'], 1)
         self.assertEqual(self.client.get('/api/clientes?dni=0101').get_json()['total'], 1)
+
+    def test_upcoming_departures_lists_active_and_registered_stays(self):
+        active_end = (date.today() + timedelta(days=2)).isoformat()
+        registered_end = (date.today() + timedelta(days=4)).isoformat()
+        self.assertEqual(self.checkin(1, '99000111', hospedaje_hasta=active_end).status_code, 201)
+        self.assertEqual(self.checkin(11, '99000112', hospedaje_hasta=registered_end).status_code, 201)
+        guest = self.guest('99000112')
+        self.assertEqual(self.client.post(f'/api/checkout-guest/{guest["id"]}').status_code, 200)
+
+        departures = self.client.get('/api/proximas-salidas').get_json()
+        self.assertEqual([
+            (departure['habitacion_numero'], departure['fecha'], departure['registrada'])
+            for departure in departures
+        ], [(1, active_end, False), (11, registered_end, True)])
+        completed = self.history('99000112')['estadias'][0]
+        self.assertEqual(completed['hasta'], registered_end)
+        self.assertEqual(completed['salida_real'][:10], date.today().isoformat())
+
+    def test_dni_normalization_preserves_zeros_and_reports_duplicates(self):
+        created = self.client.post('/api/clientes?solo_nuevo=1', json=self.payload('001.234'))
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.get_json()['dni'], '001234')
+        found = self.client.get('/api/clientes/buscar-dni/001234').get_json()
+        self.assertEqual(found['cliente']['dni'], '001234')
+
+        with self.app.app_context():
+            db.session.add_all([
+                Cliente(dni='12.345.678', nombre='Uno', apellido='Duplicado'),
+                Cliente(dni='12345678', nombre='Dos', apellido='Duplicado'),
+            ])
+            db.session.commit()
+
+        duplicates = self.client.get('/api/clientes/dni-duplicados').get_json()['clientes']
+        self.assertEqual([group['dni'] for group in duplicates], ['12345678'])
+        self.assertEqual(self.client.get('/api/clientes/buscar-dni/12345678').status_code, 409)
+
+    def test_backup_creates_a_readable_copy(self):
+        self.assertEqual(self.checkin(1, '99000121').status_code, 201)
+        response = self.client.post('/api/respaldo')
+        self.assertEqual(response.status_code, 200)
+        backup = Path(response.get_json()['ruta'])
+        self.assertTrue(backup.is_file())
+        with closing(sqlite3.connect(backup)) as connection:
+            self.assertEqual(connection.execute(
+                'SELECT COUNT(*) FROM clientes WHERE dni = ?', ('99000121',)
+            ).fetchone()[0], 1)
 
     def test_capacity_applies_to_checkin_creation_and_assignment(self):
         room_id = self.rooms[1]
