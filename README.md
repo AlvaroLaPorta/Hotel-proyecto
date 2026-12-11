@@ -1,6 +1,6 @@
 # Hotel Karim
 
-Aplicación de escritorio para recepción. Permite consultar los planos de los dos pisos, gestionar huéspedes y revisar su historial de estadías. Electron ejecuta la API local de Node.js con Express y abre el frontend de React en `http://127.0.0.1:5000`. El instalador incluye el runtime, el frontend y sus recursos para trabajar sin conexión.
+Aplicación de escritorio para recepción. Permite consultar la ocupación, las próximas salidas y los planos de los dos pisos, gestionar huéspedes y revisar su historial de estadías. Electron ejecuta la API local de Node.js con Express y abre el frontend de React en `http://127.0.0.1:5000`. El instalador incluye el runtime, el frontend y sus recursos para trabajar sin conexión.
 
 ## Estructura
 
@@ -32,7 +32,9 @@ Express sirve la entrada compilada de React en las rutas de la aplicación. Los 
 
 Las habitaciones 2 y 4 corresponden a Almacén y Sala de Termotanque. El cupo y el mantenimiento se validan al asignar una habitación. El check-out automático vence en la fecha local «Hasta» inclusive y se ejecuta al consultar la aplicación. El plano se refresca cada minuto mientras está abierto.
 
-Volver a hacer check-in del mismo huésped en la misma habitación actualiza la estadía activa. Un traslado registra la estadía anterior y recalcula la disponibilidad de ambas habitaciones. La disponibilidad se calcula según los huéspedes activos y el mantenimiento. El historial conserva las fechas registradas.
+Volver a hacer check-in del mismo huésped en la misma habitación actualiza la estadía activa. Un traslado registra la estadía anterior y recalcula la disponibilidad de ambas habitaciones. La disponibilidad se calcula según los huéspedes activos y el mantenimiento. El historial conserva las fechas planificadas y guarda la fecha y hora efectivas de cada nuevo cierre de estadía.
+
+La búsqueda por DNI acepta puntos y espacios y conserva los ceros iniciales. Si varios clientes tienen el mismo DNI normalizado, la búsqueda informa el conflicto para que recepción pueda revisar los registros.
 
 ## Desarrollo desde un clon limpio
 
@@ -73,13 +75,15 @@ En PowerShell, conservá la ruta temporal en `HOTEL_DB_PATH` y ejecutá `npm.cmd
 | Ubicación | Uso y esquema |
 | --- | --- |
 | `hotel.db` en la raíz | Desarrollo. El primer arranque crea la base y carga las 20 habitaciones. |
-| `%APPDATA%\Hotel Karim\BASE DE DATOS - NO TOCAR\hotel.db` | Ubicación de la base de la aplicación instalada. Node.js abre el archivo que usaba la versión anterior y agrega los enlaces a ingresos grupales si faltan. |
+| `%APPDATA%\Hotel Karim\BASE DE DATOS - NO TOCAR\hotel.db` | Ubicación de la base de la aplicación instalada. Node.js abre el archivo que usaba la versión anterior y agrega los enlaces a ingresos grupales y la columna de salida real si faltan. |
 | `instance/hotel.db` | Copia de un esquema anterior sin `clientes.dni`, `habitaciones.capacidad` ni la tabla `estadias`. Si se selecciona, el arranque informa la incompatibilidad antes de escribir. |
 | `hotel.db` junto al ejecutable | Ubicación de algunas revisiones antiguas. Verificá una copia por separado antes de usarla en un ensayo de actualización. |
 
-`HOTEL_DB_PATH` permite seleccionar un archivo de prueba. Para respaldar la base instalada, cerrá la aplicación y copiá el directorio de datos. Si una base compatible tiene un solo piso, `npm run seed` completa el segundo.
+`HOTEL_DB_PATH` permite seleccionar un archivo de prueba. Si una base compatible tiene un solo piso, `npm run seed` completa el segundo.
 
-Electron conserva el perfil correspondiente al nombre Hotel Karim y al origen `http://127.0.0.1:5000`. La interfaz conserva las claves `hk-*` del perfil anterior y usa el modo claro con la paleta del hotel. [Rutas de perfil de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
+Desde Configuración podés crear una copia completa de SQLite. La aplicación muestra la ruta de la copia en `RESPALDOS`, junto a la base en uso.
+
+Electron conserva el perfil correspondiente al nombre Hotel Karim y al origen `http://127.0.0.1:5000`. El tamaño de texto elegido en Configuración se aplica a toda la aplicación y se guarda en ese perfil. [Rutas de perfil de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
 
 Los archivos `archive/index.html` y `archive/hotel_plano.py` contienen prototipos independientes con datos de demostración.
 
@@ -111,6 +115,6 @@ El comando compila el frontend y genera el instalador en `electron/installer-out
 
 1. En un usuario descartable, instalá la versión anterior y registrá huéspedes de prueba con estadías activas y cerradas. Cerrá la aplicación y respaldá el directorio de datos.
 2. Instalá la versión nueva en ese mismo usuario. Abrí Hotel Karim desde el acceso directo y verificá que se recuperen el historial, la ocupación y el perfil.
-3. Con la red desconectada, recorré Inicio, Habitaciones, Check-in / Check-out, Clientes y Configuración. Registrá un ingreso y una salida.
+3. Con la red desconectada, recorré Inicio, Habitaciones, Estadía, Clientes y Configuración. Registrá un ingreso y una salida.
 4. Cerrá la ventana y comprobá que el puerto 5000 queda libre. Volvé a abrir Hotel Karim y verificá el arranque.
 5. Repetí la instalación en un perfil limpio y comprobá que se crea la base en AppData con las veinte habitaciones.

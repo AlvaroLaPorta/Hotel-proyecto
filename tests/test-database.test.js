@@ -57,6 +57,7 @@ test('una base instalada anterior conserva clientes, fechas y ocupación', async
     assert.equal((await update.json()).telefono, '555-0100');
     const { estadias: [stay] } = await get('/clientes/' + cliente.id + '/historial');
     assert.deepEqual([stay.habitacion_numero, stay.desde, stay.hasta, stay.ingreso], [1, '2026-01-01', '2026-01-02', null]);
+    assert.equal(stay.salida_real, '');
     const rooms = new Map((await get('/habitaciones?piso=2')).map((room) => [room.numero, room]));
     assert.equal(rooms.get(11).en_mantenimiento, true);
     assert.equal(rooms.get(13).disponible, true);
@@ -71,8 +72,9 @@ test('una base instalada anterior conserva clientes, fechas y ocupación', async
     const guest = reopened.prepare('SELECT direccion, telefono FROM clientes WHERE id = 1').get();
     assert.equal(guest.direccion, 'Dirección anterior');
     assert.equal(guest.telefono, '555-0100');
-    assert.ok(reopened.prepare('SELECT name FROM pragma_table_info(?)').all('estadias')
-      .some(({ name }) => name === 'ingreso_id'));
+    const columns = reopened.prepare('SELECT name FROM pragma_table_info(?)').all('estadias').map(({ name }) => name);
+    assert.ok(columns.includes('ingreso_id'));
+    assert.ok(columns.includes('salida_real'));
   } finally {
     reopened.close();
   }

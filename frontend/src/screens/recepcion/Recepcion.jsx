@@ -7,10 +7,10 @@ import CheckIn from './CheckIn';
 import CheckOut from './CheckOut';
 import styles from './Recepcion.module.css';
 
-function ReceptionScreen({ initialGuest }) {
+function ReceptionScreen({ initialGuest, initialMode }) {
   const navigate = useNavigate();
   const rooms = useResource('/habitaciones', { refreshMs: 60_000 });
-  const [mode, setMode] = useState('check-in');
+  const [mode, setMode] = useState(initialMode === 'check-out' ? 'check-out' : 'check-in');
   const [defaultsVersion, setDefaultsVersion] = useState(0);
   const [notice, setNotice] = useState('');
   const availableRooms = rooms.data?.filter((room) => room.disponible && !specialRooms[room.numero]) ?? [];
@@ -28,7 +28,7 @@ function ReceptionScreen({ initialGuest }) {
 
   return (
     <div className={styles.screen}>
-      <PageHeading title="Check-in / Check-out" />
+      <PageHeading title="Estadía" />
       <div className={styles.switch} role="group" aria-label="Operación de recepción">
         <Button aria-pressed={mode === 'check-in'} onClick={() => setMode('check-in')}>Check-in</Button>
         <Button aria-pressed={mode === 'check-out'} onClick={() => setMode('check-out')}>Check-out</Button>
@@ -59,5 +59,5 @@ function ReceptionScreen({ initialGuest }) {
 
 export default function Recepcion() {
   const { key, state } = useLocation();
-  return <ReceptionScreen key={key} initialGuest={state?.titular} />;
+  return <ReceptionScreen key={key} initialGuest={state?.titular} initialMode={state?.mode} />;
 }

@@ -46,6 +46,7 @@ function serializeStay(row) {
     habitacion_numero: row.habitacion_numero,
     desde: row.desde || '',
     hasta: row.hasta || '',
+    salida_real: serializeTimestamp(row.salida_real),
     ingreso: serializeBooking(row),
     created_at: serializeTimestamp(row.created_at),
   };

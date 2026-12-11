@@ -22,6 +22,13 @@ test('recepción desde el plano, historial y cierre masivo con confirmación', a
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Hotel Karim' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Estado de habitaciones' })).toContainText('18 habitaciones');
+  await page.getByRole('link', { name: /Registrar ingreso/ }).click();
+  await expect(page.getByRole('button', { name: 'Check-in', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Inicio' }).click();
+  await page.getByRole('link', { name: /Gestionar salida/ }).click();
+  await expect(page.getByRole('button', { name: 'Check-out', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Inicio' }).click();
   await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Clientes' }).click();
   await page.getByRole('button', { name: 'Nuevo cliente' }).click();
   const dialog = page.getByRole('dialog');
@@ -52,9 +59,21 @@ test('recepción desde el plano, historial y cierre masivo con confirmación', a
   await details.getByRole('button', { name: 'Check-in', exact: true }).click();
   await findGuest(dialog, '99002001', 'Cliente encontrado');
   await expect(dialog.getByLabel('Nombre', { exact: true })).toHaveValue('Ángela');
+  const departure = new Date();
+  departure.setDate(departure.getDate() + 2);
+  const departureISO = `${departure.getFullYear()}-${String(departure.getMonth() + 1).padStart(2, '0')}-${String(departure.getDate()).padStart(2, '0')}`;
+  await dialog.getByLabel('Hasta').fill(departureISO);
   await dialog.getByRole('button', { name: 'Check-in', exact: true }).click();
   await expect(room(page, 1)).toContainText('Ocupada');
   await expect(details).toContainText('Ángela Prueba');
+  await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Inicio' }).click();
+  const departures = page.getByRole('region', { name: 'Próximas salidas' });
+  await expect(departures).toContainText('Ángela Prueba');
+  await expect(departures).toContainText('Habitación 01');
+  await expect(departures).toContainText('Salida prevista');
+  await page.getByRole('link', { name: /Ocupadas/ }).click();
+  await expect(room(page, 1)).toHaveAttribute('data-highlighted', 'true');
+  await room(page, 1).click();
   await details.getByRole('button', { name: 'Agregar huésped' }).click();
   await findGuest(dialog, '99002002', 'DNI sin registrar');
   await dialog.getByLabel('Nombre', { exact: true }).fill('Juan');
@@ -358,4 +377,16 @@ test('el plano resalta estados, localiza habitaciones y permite editar la ficha 
   await view.getByRole('button', { name: 'Maqueta 3D' }).click();
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
   await expect(floor.getByRole('button')).toHaveCount(10);
+});
+
+test('Configuración conserva el tamaño de texto', async ({ page }) => {
+  await page.goto('/configuracion');
+  const size = page.getByRole('combobox', { name: 'Tamaño de texto', exact: true });
+  await size.selectOption('large');
+  await expect(page.locator('html')).toHaveCSS('font-size', '16px');
+  await page.reload();
+  await expect(size).toHaveValue('large');
+  await expect(page.locator('html')).toHaveCSS('font-size', '16px');
+  await page.getByRole('button', { name: 'Crear copia de seguridad' }).click();
+  await expect(page.getByRole('status')).toContainText('Copia creada en:');
 });

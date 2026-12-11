@@ -32,4 +32,5 @@ export const api = {
     method: 'POST', body: guestIds === undefined ? undefined : { huespedes_ids: guestIds },
   }),
   checkOutAll: () => request('/reset-all', { method: 'POST' }),
+  createBackup: () => request('/respaldo', { method: 'POST' }),
 };

@@ -18,6 +18,12 @@ function integer(value) {
   return Number.isSafeInteger(result) ? result : null;
 }
 
+function normalizeDni(value) {
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new ApiError('El DNI debe ser un texto');
+  return value.replace(/[.\s]/gu, '') || null;
+}
+
 function localDate(date = new Date()) {
   const pad = (number) => String(number).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -40,4 +46,4 @@ function utcTimestamp() {
   return new Date().toISOString().replace('T', ' ').replace('Z', '000');
 }
 
-module.exports = { ApiError, getOrMissing, integer, localDate, parseDate, utcTimestamp, validateDates };
+module.exports = { ApiError, getOrMissing, integer, localDate, normalizeDni, parseDate, utcTimestamp, validateDates };

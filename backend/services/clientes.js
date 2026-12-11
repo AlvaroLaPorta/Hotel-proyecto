@@ -1,5 +1,5 @@
 const { guestById, guestQuery, serializeGuest } = require('../models');
-const { ApiError, getOrMissing, localDate, parseDate, utcTimestamp, validateDates } = require('./common');
+const { ApiError, getOrMissing, localDate, normalizeDni, parseDate, utcTimestamp, validateDates } = require('./common');
 const { assignGuest } = require('./estadias');
 const { roomById, syncAvailability, verifyAssignment } = require('./habitaciones');
 
@@ -13,10 +13,15 @@ function listGuests(db, filters, page, perPage) {
     parameters.push(`%${filters.nombre}%`);
   }
   if (filters.dni_exacto) {
-    criteria.push('c.dni = ?');
-    parameters.push(filters.dni_exacto);
+    criteria.push('normalize_dni(c.dni) = ?');
+    parameters.push(normalizeDni(filters.dni_exacto));
   }
-  for (const field of ['empresa', 'telefono', 'dni']) {
+  if (filters.dni) {
+    criteria.push('lower(normalize_dni(c.dni)) LIKE lower(?)');
+    const dni = normalizeDni(filters.dni);
+    parameters.push(dni ? `%${dni}%` : null);
+  }
+  for (const field of ['empresa', 'telefono']) {
     if (filters[field]) {
       criteria.push(`lower(c.${field}) LIKE lower(?)`);
       parameters.push(`%${filters[field]}%`);
@@ -34,13 +39,25 @@ function listGuests(db, filters, page, perPage) {
 }
 
 function findGuest(db, dni) {
-  return db.prepare(`${guestQuery} WHERE c.dni = ?`).get(dni.trim());
+  const normalized = normalizeDni(dni);
+  if (!normalized) return undefined;
+  const matches = db.prepare(`${guestQuery} WHERE normalize_dni(c.dni) = ? LIMIT 2`).all(normalized);
+  if (matches.length > 1) {
+    throw new ApiError('Hay varios clientes con este DNI. Revisá los registros antes de continuar.', 409);
+  }
+  return matches[0];
 }
 
-function normalizedDni(data) {
-  const value = data.dni || '';
-  if (typeof value !== 'string') throw new ApiError('El DNI debe ser un texto');
-  return value.trim() || null;
+function duplicateDniGroups(db) {
+  const groups = new Map();
+  const guests = db.prepare('SELECT id, dni, nombre, apellido FROM clientes WHERE dni IS NOT NULL ORDER BY id');
+  for (const guest of guests.iterate()) {
+    const dni = normalizeDni(guest.dni);
+    if (!dni) continue;
+    if (!groups.has(dni)) groups.set(dni, []);
+    groups.get(dni).push(guest);
+  }
+  return Array.from(groups, ([dni, clientes]) => ({ dni, clientes })).filter(({ clientes }) => clientes.length > 1);
 }
 
 function contactValues(data, previous = {}) {
@@ -75,8 +92,8 @@ function selectedRoom(db, roomId) {
 }
 
 function createGuest(db, data, room, { fromPlan = false, requireNew = false } = {}) {
-  const dni = normalizedDni(data);
-  const existing = dni ? findGuest(db, dni) : undefined;
+  const dni = normalizeDni(data.dni);
+  const existing = findGuest(db, dni);
   if (requireNew && existing) throw new ApiError('Ya existe un cliente con ese DNI', 409);
   if (!(fromPlan && existing) && (!data.nombre || !data.apellido)) {
     throw new ApiError('Nombre y apellido son obligatorios');
@@ -129,16 +146,16 @@ function checkinGroup(db, data) {
   verifyAssignment(db, room, people, { vacant: true });
 
   const guests = holderStays ? [holder] : [];
-  const usedDnis = new Set(holder.dni ? [holder.dni] : []);
+  const usedDnis = new Set([normalizeDni(holder.dni)]);
   for (const companion of companions) {
     if (!companion || typeof companion !== 'object' || Array.isArray(companion)) {
       throw new ApiError('Revisá los datos de los huéspedes');
     }
-    const dni = normalizedDni(companion);
+    const dni = normalizeDni(companion.dni);
     if (dni && usedDnis.has(dni)) throw new ApiError('El mismo DNI no puede figurar dos veces en el ingreso');
     if (dni) usedDnis.add(dni);
 
-    let guest = dni ? findGuest(db, dni) : undefined;
+    let guest = findGuest(db, dni);
     if (!guest) {
       const { nombre, apellido } = companion;
       if (typeof nombre !== 'string' || !nombre.trim() || typeof apellido !== 'string' || !apellido.trim()) {
@@ -178,7 +195,12 @@ function updateGuest(db, guestId, data) {
   if (['nombre', 'apellido'].some((field) => Object.hasOwn(data, field) && !data[field])) {
     throw new ApiError('Nombre y apellido son obligatorios');
   }
-  const dni = Object.hasOwn(data, 'dni') ? normalizedDni(data) : guest.dni;
+  let dni = guest.dni;
+  if (Object.hasOwn(data, 'dni') && data.dni !== (guest.dni ?? '')) {
+    dni = normalizeDni(data.dni);
+    const existing = findGuest(db, dni);
+    if (existing && existing.id !== guestId) throw new ApiError('Ya existe un cliente con ese DNI', 409);
+  }
   setContact(db, guestId, dni, contact);
   db.prepare('UPDATE clientes SET hospedaje_desde = ?, hospedaje_hasta = ? WHERE id = ?').run(start, end, guestId);
   return serializeGuest(guestById(db, guestId));
@@ -191,4 +213,4 @@ function deleteGuest(db, guestId) {
   if (guest.activo && guest.habitacion_id) syncAvailability(db, guest.habitacion_id);
 }
 
-module.exports = { checkin, checkinGroup, deleteGuest, findGuest, listGuests, saveGuest, updateGuest };
+module.exports = { checkin, checkinGroup, deleteGuest, duplicateDniGroups, findGuest, listGuests, saveGuest, updateGuest };

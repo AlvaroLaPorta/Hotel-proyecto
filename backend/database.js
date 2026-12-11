@@ -1,7 +1,10 @@
+const { randomUUID } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
+const { mkdir, rename, rm, writeFile } = require('node:fs/promises');
 const { homedir } = require('node:os');
 const { dirname, join, resolve } = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+const { backup, DatabaseSync } = require('node:sqlite');
+const { normalizeDni } = require('./services/common');
 
 const projectRoot = resolve(__dirname, '..');
 const largeRooms = new Set([3, 7, 10, 13, 17, 20]);
@@ -32,7 +35,8 @@ const schema = `
   );
   CREATE TABLE IF NOT EXISTS estadias (
     id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes (id), habitacion_id INTEGER,
-    habitacion_numero INTEGER, desde DATE, hasta DATE, ingreso_id INTEGER REFERENCES ingresos (id), created_at DATETIME
+    habitacion_numero INTEGER, desde DATE, hasta DATE, salida_real DATETIME,
+    ingreso_id INTEGER REFERENCES ingresos (id), created_at DATETIME
   );
 `;
 
@@ -41,6 +45,27 @@ function databasePath(override = process.env.HOTEL_DB_PATH) {
   return override.startsWith('~/') || override.startsWith('~\\')
     ? resolve(homedir(), override.slice(2))
     : resolve(override);
+}
+
+async function createBackup(db) {
+  const file = db.location();
+  if (!file) throw new Error('La base de datos no tiene un archivo para respaldar.');
+  const directory = join(dirname(file), 'RESPALDOS');
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `hotel-${timestamp}-${randomUUID()}`;
+  const target = join(directory, `${filename}.db`);
+  const temporary = join(directory, `.${filename}.tmp.db`);
+
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
+  try {
+    await backup(db, temporary);
+    await rename(temporary, target);
+    return target;
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 function writeTransaction(db, work) {
@@ -85,6 +110,7 @@ function openDatabase(file = databasePath()) {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file, { timeout: 5000 });
   try {
+    db.function('normalize_dni', { deterministic: true, directOnly: true }, normalizeDni);
     writeTransaction(db, () => {
       validateSchema(db, file);
       db.exec(schema);
@@ -92,6 +118,9 @@ function openDatabase(file = databasePath()) {
         if (!tableColumns(db, name).has('ingreso_id')) {
           db.exec(`ALTER TABLE ${name} ADD COLUMN ingreso_id INTEGER REFERENCES ingresos (id)`);
         }
+      }
+      if (!tableColumns(db, 'estadias').has('salida_real')) {
+        db.exec('ALTER TABLE estadias ADD COLUMN salida_real DATETIME');
       }
       if (!db.prepare('SELECT 1 FROM habitaciones LIMIT 1').get()) {
         seedRooms(db, Array.from({ length: 20 }, (_, index) => index + 1));
@@ -104,4 +133,4 @@ function openDatabase(file = databasePath()) {
   }
 }
 
-module.exports = { databasePath, openDatabase, projectRoot, seedRooms, writeTransaction };
+module.exports = { createBackup, databasePath, openDatabase, projectRoot, seedRooms, writeTransaction };

@@ -2,7 +2,7 @@ const { timingSafeEqual } = require('node:crypto');
 const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 const express = require('express');
-const { projectRoot, writeTransaction } = require('./database');
+const { createBackup, projectRoot, writeTransaction } = require('./database');
 const { serializeGuest, serializeRoom } = require('./models');
 const clients = require('./services/clientes');
 const { ApiError, integer } = require('./services/common');
@@ -71,6 +71,9 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
     const guest = clients.findGuest(db, req.params.dni);
     res.json(guest ? { found: true, cliente: serializeGuest(guest) } : { found: false });
   });
+  api.get('/clientes/dni-duplicados', (_req, res) => {
+    res.json({ clientes: clients.duplicateDniGroups(db) });
+  });
   api.post('/clientes', (req, res) => {
     const data = objectBody(req, 'Revisá los datos del cliente');
     const { created, guest } = writeTransaction(db, () => clients.saveGuest(db, data, firstQuery(req, 'solo_nuevo') === '1'));
@@ -123,6 +126,8 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
     const released = writeTransaction(db, () => stays.checkoutAll(db));
     res.json({ ok: true, liberadas: released });
   });
+  api.get('/proximas-salidas', (_req, res) => res.json(stays.upcomingDepartures(db)));
+  api.post('/respaldo', async (_req, res) => res.json({ ruta: await createBackup(db) }));
   app.use('/api', api);
 
   app.use('/assets', express.static(join(distPath, 'assets'), { index: false }));

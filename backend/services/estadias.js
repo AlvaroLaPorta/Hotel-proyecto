@@ -10,15 +10,37 @@ function history(db, guestId) {
   return { cliente: serializeGuest(guest), estadias: stays, total_estadias: stays.length };
 }
 
+function upcomingDepartures(db) {
+  const date = new Date();
+  const today = localDate(date);
+  date.setDate(date.getDate() + 7);
+  const limit = localDate(date);
+  const departures = db.prepare(`
+    SELECT c.id AS id, 'activa' AS tipo, h.numero AS habitacion_numero, c.nombre, c.apellido,
+           c.hospedaje_hasta AS fecha, 0 AS registrada
+    FROM clientes c
+    LEFT JOIN habitaciones h ON h.id = c.habitacion_id
+    WHERE c.activo = 1 AND c.hospedaje_hasta BETWEEN ? AND ?
+    UNION ALL
+    SELECT e.id, 'registrada', e.habitacion_numero, c.nombre, c.apellido, e.hasta, 1
+    FROM estadias e
+    JOIN clientes c ON c.id = e.cliente_id
+    WHERE c.activo = 0 AND e.hasta BETWEEN ? AND ?
+    ORDER BY fecha, id, registrada
+  `).all(today, limit, today, limit);
+  return departures.map((departure) => ({ ...departure, registrada: Boolean(departure.registrada) }));
+}
+
 function recordStay(db, guest) {
   if (!guest.habitacion_id) return;
   const room = roomById(db, guest.habitacion_id);
+  const timestamp = utcTimestamp();
   db.prepare(`
-    INSERT INTO estadias (cliente_id, habitacion_id, habitacion_numero, desde, hasta, ingreso_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO estadias (cliente_id, habitacion_id, habitacion_numero, desde, hasta, salida_real, ingreso_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     guest.id, guest.habitacion_id, room?.numero ?? null,
-    guest.hospedaje_desde, guest.hospedaje_hasta, guest.ingreso_id, utcTimestamp(),
+    guest.hospedaje_desde, guest.hospedaje_hasta, timestamp, guest.ingreso_id, timestamp,
   );
 }
 
@@ -84,4 +106,4 @@ function checkoutAll(db) {
   return db.prepare('UPDATE habitaciones SET disponible = 1 WHERE en_mantenimiento = 0').run().changes;
 }
 
-module.exports = { assignGuest, checkoutAll, checkoutGuest, checkoutRoom, expireStays, history };
+module.exports = { assignGuest, checkoutAll, checkoutGuest, checkoutRoom, expireStays, history, upcomingDepartures };
