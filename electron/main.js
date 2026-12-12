@@ -1,159 +1,114 @@
-/**
- * Hotel Karim — Electron Main Process
- * Starts the Flask backend server and opens the app in a desktop window.
- */
 const { app, BrowserWindow, dialog } = require('electron');
-const path = require('path');
-const { spawn } = require('child_process');
-const net = require('net');
+const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 
-let mainWindow = null;
-let flaskProcess = null;
 const PORT = 5000;
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const ROOT = path.join(__dirname, '..');
+let window;
+let flask;
+let startupError;
+let quitting = false;
 
-// Determine Flask server path
-function getFlaskPath() {
-    if (app.isPackaged) {
-        // In packaged app, the exe is in resources/flask-server/
-        return path.join(process.resourcesPath, 'flask-server', 'hotel-karim', 'hotel-karim.exe');
-    } else {
-        // In development, use Python directly
-        return null;
+function startFlask(token) {
+    const executable = app.isPackaged
+        ? path.join(process.resourcesPath, 'flask-server', 'hotel-karim', 'hotel-karim.exe')
+        : process.env.HOTEL_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    const child = spawn(executable, app.isPackaged ? [] : ['app.py'], {
+        cwd: app.isPackaged ? path.dirname(executable) : ROOT,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: { ...process.env, FLASK_PORT: String(PORT), HOTEL_ELECTRON_TOKEN: token },
+    });
+
+    flask = child;
+    let detail = '';
+    child.stdin.on('error', () => {}); // The process may have already closed its end of the pipe.
+    child.stdout.pipe(process.stdout);
+    child.stderr.on('data', (data) => {
+        process.stderr.write(data);
+        detail = (detail + data.toString()).slice(-3000);
+    });
+    child.on('error', (error) => { startupError = error.message; });
+    child.on('close', (code) => {
+        flask = undefined;
+        startupError ||= detail.trim() || `El servidor terminó con el código ${code}.`;
+        if (!quitting && window && !window.isDestroyed()) {
+            dialog.showErrorBox('Hotel Karim', 'El servidor local se cerró.\n' + startupError);
+            app.quit();
+        }
+    });
+}
+
+async function waitForFlask(token) {
+    const deadline = Date.now() + 16_000;
+    while (Date.now() < deadline) {
+        if (startupError) throw new Error(startupError);
+        const response = await fetch(`${ORIGIN}/api/health`, {
+            headers: { 'X-Hotel-Karim': token },
+            signal: AbortSignal.timeout(600),
+        }).catch(() => null);
+        const health = await response?.json().catch(() => null);
+        if (response?.ok && health?.ok) return;
+        if (response?.status === 503 && health?.error) throw new Error(health.error);
+        await delay(250);
     }
+    throw new Error(`El servidor no respondió en ${ORIGIN}.`);
 }
 
-// Start the Flask backend
-function startFlask() {
-    const flaskExe = getFlaskPath();
-
-    if (flaskExe) {
-        // Production: run bundled exe
-        console.log('Starting Flask from:', flaskExe);
-        flaskProcess = spawn(flaskExe, [], {
-            cwd: path.dirname(flaskExe),
-            stdio: 'pipe',
-            windowsHide: true,
-            env: { ...process.env, FLASK_PORT: String(PORT) }
-        });
-    } else {
-        // Development: run with python
-        const projectDir = path.join(__dirname, '..');
-        flaskProcess = spawn('python', ['app.py'], {
-            cwd: projectDir,
-            stdio: 'pipe',
-            windowsHide: true,
-            env: { ...process.env, FLASK_PORT: String(PORT) }
-        });
-    }
-
-    flaskProcess.stdout.on('data', (data) => {
-        console.log(`Flask: ${data}`);
-    });
-
-    flaskProcess.stderr.on('data', (data) => {
-        console.log(`Flask: ${data}`);
-    });
-
-    flaskProcess.on('error', (err) => {
-        console.error('Failed to start Flask:', err);
-        dialog.showErrorBox('Error', 'No se pudo iniciar el servidor del hotel.');
-    });
-
-    flaskProcess.on('exit', (code) => {
-        console.log(`Flask process exited with code ${code}`);
-        flaskProcess = null;
-    });
-}
-
-// Wait for Flask to be ready
-function waitForFlask(retries = 30) {
-    return new Promise((resolve, reject) => {
-        const check = (attempt) => {
-            const socket = new net.Socket();
-            socket.setTimeout(500);
-
-            socket.on('connect', () => {
-                socket.destroy();
-                resolve();
-            });
-
-            socket.on('timeout', () => {
-                socket.destroy();
-                if (attempt < retries) {
-                    setTimeout(() => check(attempt + 1), 500);
-                } else {
-                    reject(new Error('Flask server did not start in time'));
-                }
-            });
-
-            socket.on('error', () => {
-                socket.destroy();
-                if (attempt < retries) {
-                    setTimeout(() => check(attempt + 1), 500);
-                } else {
-                    reject(new Error('Flask server did not start'));
-                }
-            });
-
-            socket.connect(PORT, '127.0.0.1');
-        };
-        check(0);
-    });
-}
-
-// Create the main window
-function createWindow() {
-    mainWindow = new BrowserWindow({
+async function createWindow() {
+    window = new BrowserWindow({
         width: 1400,
         height: 900,
         minWidth: 900,
         minHeight: 600,
         title: 'Hotel Karim',
-        icon: path.join(__dirname, 'build', 'icon.ico'),
+        icon: app.isPackaged ? path.join(process.resourcesPath, 'icon.ico') : path.join(ROOT, 'frontend', 'public', 'icon.ico'),
         autoHideMenuBar: true,
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-        },
+        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
         show: false,
     });
 
-    mainWindow.loadURL(`http://127.0.0.1:${PORT}`);
-
-    mainWindow.once('ready-to-show', () => {
-        mainWindow.show();
-    });
-
-    mainWindow.on('closed', () => {
-        mainWindow = null;
-    });
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.on('closed', () => { window = undefined; });
+    window.once('ready-to-show', () => window?.show());
+    await window.loadURL(ORIGIN);
 }
 
-// App lifecycle
-app.on('ready', async () => {
-    startFlask();
-
-    try {
-        await waitForFlask();
-        createWindow();
-    } catch (err) {
-        dialog.showErrorBox('Error', 'El servidor no respondió a tiempo.\n' + err.message);
-        app.quit();
-    }
-});
-
-app.on('window-all-closed', () => {
-    // Kill Flask when all windows are closed
-    if (flaskProcess) {
-        flaskProcess.kill();
-        flaskProcess = null;
-    }
+if (!app.requestSingleInstanceLock()) {
     app.quit();
-});
-
-app.on('before-quit', () => {
-    if (flaskProcess) {
-        flaskProcess.kill();
-        flaskProcess = null;
-    }
-});
+} else {
+    app.on('second-instance', () => {
+        if (window?.isMinimized()) window.restore();
+        window?.focus();
+    });
+    app.on('ready', async () => {
+        try {
+            const token = randomUUID();
+            startFlask(token);
+            await waitForFlask(token);
+            if (!quitting) await createWindow();
+        } catch (error) {
+            if (!quitting) {
+                dialog.showErrorBox('Hotel Karim', 'No se pudo iniciar la aplicación.\n' + error.message);
+                app.quit();
+            }
+        }
+    });
+    app.on('window-all-closed', () => app.quit());
+    app.on('before-quit', (event) => {
+        quitting = true;
+        if (!flask) return;
+        event.preventDefault();
+        const child = flask;
+        if (child.stdin.writableEnded) return;
+        const deadline = setTimeout(() => child.kill(), 4000);
+        child.once('close', () => {
+            clearTimeout(deadline);
+            app.quit();
+        });
+        child.stdin.end();
+    });
+}

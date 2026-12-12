@@ -1,0 +1,26 @@
+.dashboard { display: grid; gap: 1.35rem; }
+.hero { display: flex; align-items: center; gap: 1.15rem; padding: .5rem 0 .8rem; }
+.hero img { border-radius: 50%; }
+.hero h1 { font-size: clamp(2.4rem, 6vw, 4.6rem); }
+.hero p { color: var(--muted); font-size: 1.16rem; }
+.panel { display: grid; gap: .85rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.hint, .empty { color: var(--muted); }
+.statusCards { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; }
+.statusCards a, .actions a { display: grid; gap: .35rem; padding: 1.1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); color: var(--text); }
+.statusCards a:hover, .actions a:hover { background: var(--surface-hover); }
+.statusCards strong, .actions strong { font-size: 1.12rem; }
+.statusCards span, .actions span { color: var(--muted); }
+.departures { display: grid; gap: .55rem; list-style: none; }
+.departures li { display: flex; justify-content: space-between; gap: 1rem; padding: .8rem; border-radius: var(--radius-sm); background: var(--background); }
+.departures li > div { display: grid; gap: .15rem; }
+.departures li > div:last-child { text-align: end; }
+.departures span { color: var(--muted); }
+.actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
+@media (max-width: 50rem) { .statusCards, .actions { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 40rem) {
+  .hero { align-items: flex-start; }
+  .hero img { width: 64px; height: 64px; }
+  .statusCards, .actions { grid-template-columns: 1fr; }
+  .departures li { align-items: flex-start; flex-direction: column; }
+  .departures li > div:last-child { text-align: start; }
+}

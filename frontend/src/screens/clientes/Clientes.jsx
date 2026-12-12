@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { api } from '../../api/client';
+import GuestForm from '../../components/GuestForm';
+import { Actions, Button, Confirmation, Feedback, Field, Modal, PageHeading } from '../../components/UI';
+import { formatDate } from '../../utils/dates';
+import { useAction } from '../../hooks/useAction';
+import { useResource } from '../../hooks/useResource';
+import ClientDetails from './ClientDetails';
+import styles from './Clientes.module.css';
+
+const additionalFields = [
+  ['telefono', 'Teléfono'], ['empresa', 'Empresa'],
+];
+const allFields = [['dni_exacto', 'DNI'], ['nombre', 'Nombre o apellido'], ...additionalFields];
+
+function ClientEditor({ guest, initialDni, onClose, onSaved, onOpenGuest }) {
+  const action = useAction();
+
+  async function save(values) {
+    const client = await action.run(() => api.saveGuest(guest?.id, values));
+    if (client) onSaved(guest ? 'Cliente actualizado.' : 'Cliente guardado.', guest ? null : client);
+  }
+
+  return (
+    <Modal title={guest ? 'Editar cliente' : 'Nuevo cliente'} onClose={onClose} busy={action.busy}>
+      <GuestForm
+        guest={guest}
+        initialDni={initialDni}
+        onSave={save}
+        onCancel={onClose}
+        onOpenGuest={guest ? undefined : onOpenGuest}
+        busy={action.busy}
+      />
+      <Feedback error={action.error} />
+    </Modal>
+  );
+}
+
+export default function Clientes() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [filters, setFilters] = useState({});
+  const [showAdditional, setShowAdditional] = useState(false);
+  const [page, setPage] = useState(1);
+  const [selectedGuest, setSelectedGuest] = useState(null);
+  const [modal, setModal] = useState(() => location.state?.nuevoDni
+    ? { type: 'edit', initialDni: location.state.nuevoDni }
+    : null);
+  const [notice, setNotice] = useState('');
+  const resource = useResource(`/clientes?${new URLSearchParams({ ...filters, page })}`);
+  const action = useAction();
+  const close = () => setModal(null);
+  const searchTimer = useRef(null);
+  const searchInput = useRef(null);
+  const searchForm = useRef(null);
+  const additionalToggle = useRef(null);
+  const newClientButton = useRef(null);
+  const returnToList = useRef(null);
+  const lastPage = Math.max(1, resource.data?.pages ?? page);
+
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
+  useEffect(() => {
+    if (location.state?.nuevoDni) navigate(location.pathname, { replace: true });
+  }, [location.pathname, location.state, navigate]);
+  useEffect(() => {
+    if (page > lastPage) setPage(lastPage);
+  }, [page, lastPage]);
+
+  useEffect(() => {
+    if (selectedGuest || !returnToList.current) return;
+    const { button, scrollY } = returnToList.current;
+    returnToList.current = null;
+    if (button?.isConnected) {
+      window.scrollTo(0, scrollY);
+      button.focus({ preventScroll: true });
+    } else {
+      searchInput.current.focus();
+    }
+  }, [selectedGuest]);
+
+  function search(nextFilters) {
+    clearTimeout(searchTimer.current);
+    setFilters(Object.fromEntries(
+      Object.entries(nextFilters).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value),
+    ));
+    setPage(1);
+    setNotice('');
+  }
+
+  function scheduleSearch(event) {
+    const next = Object.fromEntries(new FormData(event.currentTarget));
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => search(next), 300);
+  }
+
+  function removeFilter(name) {
+    const form = searchForm.current;
+    const input = form.elements.namedItem(name);
+    input.value = '';
+    search(Object.fromEntries(new FormData(form)));
+    const focusTarget = input.getClientRects().length ? input : additionalToggle.current;
+    focusTarget.focus();
+  }
+
+  function saved(message, newGuest) {
+    setModal(newGuest ? { type: 'assign', guest: newGuest } : null);
+    setNotice(message);
+    resource.reload();
+    modal.onSaved?.();
+  }
+
+  function assignRoom(guest) {
+    navigate('/recepcion', { state: { titular: guest } });
+  }
+
+  function openGuest(guest, button) {
+    returnToList.current = { button, scrollY: window.scrollY };
+    setNotice('');
+    setSelectedGuest(guest);
+  }
+
+  async function removeClient() {
+    if (await action.run(() => api.deleteGuest(modal.guest.id))) {
+      returnToList.current = { button: null };
+      setSelectedGuest(null);
+      saved('Cliente eliminado.');
+    }
+  }
+
+  const filterCount = Object.keys(filters).length;
+  const hasFilters = filterCount > 0;
+  const unmatchedDni = filterCount === 1 ? filters.dni_exacto : undefined;
+  const total = resource.data?.total ?? 0;
+
+  return (
+    <>
+      <div className={styles.clientsScreen} hidden={Boolean(selectedGuest)}>
+        <PageHeading title="Clientes">
+          <Button ref={newClientButton} variant="primary" onClick={() => setModal({ type: 'edit' })}>Nuevo cliente</Button>
+        </PageHeading>
+        <form ref={searchForm} className={styles.filters} role="search" aria-label="Buscar clientes" onInput={scheduleSearch} onSubmit={(event) => {
+          event.preventDefault();
+          search(Object.fromEntries(new FormData(event.currentTarget)));
+        }} onReset={() => search({})}>
+          <div className={styles.primaryFilters}>
+            <Field label="DNI"><input ref={searchInput} name="dni_exacto" inputMode="numeric" placeholder="Número completo" /></Field>
+            <Field label="Nombre o apellido"><input name="nombre" /></Field>
+            <Actions><Button type="submit" variant="primary">Buscar</Button><Button type="reset">Limpiar</Button></Actions>
+          </div>
+          <div className={styles.filterSummary}>
+            <Button ref={additionalToggle} variant="quiet" aria-expanded={showAdditional} aria-controls="client-additional-filters" onClick={() => setShowAdditional((open) => !open)}>
+              Filtros adicionales
+            </Button>
+            {hasFilters && (
+              <div className={styles.appliedFilters}>
+                <span>Filtros activos</span>
+                <ul aria-label="Filtros activos">
+                  {allFields.filter(([name]) => filters[name]).map(([name, label]) => (
+                    <li key={name}>
+                      <button
+                        type="button"
+                        className={styles.filterChip}
+                        aria-label={`Quitar filtro ${label} ${filters[name]}`}
+                        onClick={() => removeFilter(name)}
+                      >
+                        <span><strong>{label}</strong> {filters[name]}</span>
+                        <span className={styles.removeMark} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          <div id="client-additional-filters" className={styles.additionalFilters} hidden={!showAdditional}>
+            {additionalFields.map(([name, label]) => (
+              <Field key={name} label={label}><input name={name} type={name === 'telefono' ? 'tel' : 'text'} /></Field>
+            ))}
+          </div>
+        </form>
+        {notice && <Feedback>{notice}</Feedback>}
+        {resource.loading && <Feedback>Cargando clientes…</Feedback>}
+        {resource.error && <Actions><Feedback error={resource.error} /><Button onClick={resource.reload}>Reintentar</Button></Actions>}
+        {resource.data && total === 0 && (
+          <div className={styles.empty}>
+            <h2>{hasFilters ? 'No hay clientes que coincidan' : 'Todavía no hay clientes registrados'}</h2>
+            {unmatchedDni ? (
+              <Button onClick={() => setModal({ type: 'edit', initialDni: unmatchedDni })}>Registrar este DNI</Button>
+            ) : hasFilters && <p>Revisá la búsqueda o probá con otros filtros.</p>}
+          </div>
+        )}
+        {resource.data && total > 0 && (
+          <>
+            <div className={styles.tableFrame}>
+              <table aria-label="Resultados de clientes" className={styles.clientTable}>
+                <thead><tr><th scope="col">Cliente</th><th scope="col">Estadía actual</th><th scope="col">Salida prevista</th></tr></thead>
+                <tbody>
+                  {resource.data.clientes.map((guest) => {
+                    const isStaying = Boolean(guest.activo && guest.habitacion_id);
+                    return (
+                      <tr
+                        key={guest.id}
+                        data-dni-match={filters.dni_exacto === guest.dni}
+                        onClick={(event) => openGuest(guest, event.currentTarget.querySelector('button'))}
+                      >
+                        <th scope="row">
+                          <button type="button" className={styles.clientName} aria-describedby={`client-dni-${guest.id}`}>
+                            {guest.nombre} {guest.apellido}
+                          </button>
+                          <span id={`client-dni-${guest.id}`} className={styles.secondary}>{guest.dni ? `DNI ${guest.dni}` : 'Sin DNI registrado'}</span>
+                        </th>
+                        <td>
+                          <span className={isStaying ? styles.occupied : styles.secondary}>{isStaying ? 'Hospedado' : 'Sin estadía activa'}</span>
+                          {isStaying && guest.habitacion_numero != null && <span className={styles.roomNumber}>Habitación {guest.habitacion_numero}</span>}
+                        </td>
+                        <td>{isStaying ? (guest.hospedaje_hasta ? formatDate(guest.hospedaje_hasta) : 'Sin fecha') : '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <nav className={styles.pagination} aria-label="Páginas de clientes">
+              <span>{total} {total === 1 ? 'cliente' : 'clientes'}{lastPage > 1 && ` · Página ${page} de ${lastPage}`}</span>
+              {lastPage > 1 && (
+                <Actions>
+                  <Button onClick={() => setPage(page - 1)} disabled={page <= 1}>Anterior</Button>
+                  <Button onClick={() => setPage(page + 1)} disabled={page >= lastPage}>Siguiente</Button>
+                </Actions>
+              )}
+            </nav>
+          </>
+        )}
+      </div>
+      {selectedGuest && (
+        <ClientDetails
+          guest={selectedGuest}
+          notice={notice}
+          onBack={() => setSelectedGuest(null)}
+          onEdit={(guest, reload) => setModal({ type: 'edit', guest, onSaved: reload })}
+          onDelete={(guest) => { action.clearError(); setModal({ type: 'delete', guest }); }}
+          onAssign={assignRoom}
+        />
+      )}
+      {modal?.type === 'edit' && (
+        <ClientEditor
+          guest={modal.guest}
+          initialDni={modal.initialDni}
+          onClose={close}
+          onSaved={saved}
+          onOpenGuest={(guest) => { close(); openGuest(guest, newClientButton.current); }}
+        />
+      )}
+      {modal?.type === 'assign' && (
+        <Modal key="assign" title="¿Querés asignarle una habitación?" onClose={close}>
+          <p>Guardaste a {modal.guest.nombre} {modal.guest.apellido} en Clientes.</p>
+          <Actions>
+            <Button onClick={close}>Ahora no</Button>
+            <Button variant="primary" onClick={() => assignRoom(modal.guest)}>Asignar habitación</Button>
+          </Actions>
+        </Modal>
+      )}
+      {modal?.type === 'delete' && (
+        <Modal title="Eliminar cliente" onClose={close} busy={action.busy}>
+          <Confirmation label="Eliminar cliente" onCancel={close} onConfirm={removeClient} busy={action.busy}>
+            ¿Eliminar a {modal.guest.nombre} {modal.guest.apellido} y su historial de la base de datos?
+          </Confirmation>
+          <Feedback error={action.error} />
+        </Modal>
+      )}
+    </>
+  );
+}

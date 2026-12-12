@@ -1,0 +1,16 @@
+.form, .form fieldset { display: grid; gap: .9rem; }
+.form fieldset { min-width: 0; border: 0; padding: 0; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .65rem; }
+.lookupResult {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .6rem .85rem;
+  border: 1px solid #b6d4df;
+  border-radius: var(--radius-sm);
+  background: #e7f4f8;
+  color: #12465a;
+}
