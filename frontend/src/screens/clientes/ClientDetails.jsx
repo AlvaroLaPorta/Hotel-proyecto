@@ -31,7 +31,10 @@ export default function ClientDetails({ guest, notice, onBack, onEdit, onDelete,
     }}>
       <div><Button variant="quiet" onClick={onBack} aria-keyshortcuts="Escape">Volver a clientes</Button></div>
       <header className={styles.detailHeading}>
-        <h1 ref={heading} tabIndex={-1}>{nombre} {apellido}</h1>
+        <div>
+          <h1 ref={heading} tabIndex={-1}>{nombre} {apellido}</h1>
+          {(client ?? guest).dni && <p className={styles.secondary}>DNI {(client ?? guest).dni}</p>}
+        </div>
         {client && (
           <Actions>
             {!isStaying && <Button variant="primary" onClick={() => onAssign(client)}>Asignar habitación</Button>}

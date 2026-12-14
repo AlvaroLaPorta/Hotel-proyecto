@@ -1,0 +1,25 @@
+.review {
+  padding: .85rem 1rem;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius-sm);
+  background: var(--info-wash);
+  overflow-wrap: anywhere;
+}
+
+.review h3 { color: var(--info); }
+.review ul { list-style: none; }
+.review li { padding-block: .6rem 0; }
+.review li + li { margin-block-start: .6rem; border-block-start: 1px solid var(--info-border); }
+
+.review dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.2rem;
+  margin: .25rem 0 0;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.review dl > div { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
+.review dt { color: var(--muted); }
+.review dd { margin: 0; }

@@ -4,7 +4,7 @@
   justify-content: center;
   min-height: 2.65rem;
   padding: .52rem .92rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
@@ -15,9 +15,10 @@
 
 .button:hover:not(:disabled) { background: var(--surface-hover); }
 .button:disabled { cursor: not-allowed; opacity: .54; }
-.primary, .primary:hover:not(:disabled) { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
-.primary:hover:not(:disabled) { filter: brightness(.93); }
-.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.primary { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
+.primary:hover:not(:disabled) { background: var(--accent-hover); }
+.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 48%, var(--border)); }
+.danger:hover:not(:disabled) { background: var(--danger-wash); }
 .quiet { background: transparent; }
 
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
@@ -32,8 +33,9 @@
 }
 
 .pageHeading p { color: var(--muted); margin-top: .3rem; }
-.feedback, .error { padding: .65rem .85rem; border-radius: var(--radius-sm); background: var(--surface-hover); }
-.error { color: var(--danger); }
+.feedback, .error { padding: .65rem .85rem; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.feedback { background: var(--info-wash); color: var(--info); }
+.error { background: var(--danger-wash); color: var(--danger); }
 .field { display: grid; gap: .3rem; font-weight: 600; }
 
 .dialog {
@@ -72,3 +74,4 @@
   line-height: 1.1;
 }
 .close:hover { background: var(--surface-hover); color: var(--text); }
+.close:disabled { cursor: not-allowed; opacity: .54; }

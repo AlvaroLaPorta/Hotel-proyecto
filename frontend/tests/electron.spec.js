@@ -38,7 +38,7 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
     const userData = await desktop.evaluate(({ app }) => app.getPath('userData'));
     expect(resolve(userData).startsWith(resolve(temp) + sep)).toBeTruthy();
     const page = await desktop.firstWindow();
-    await expect(page.getByRole('heading', { name: 'Hotel Karim' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible();
     await page.goto(`${origin}/configuracion`);
     await expect(page.getByRole('heading', { name: 'Configuración', exact: true })).toBeVisible();
     await page.evaluate((prefs) => {
@@ -55,7 +55,7 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
 
     desktop = await electron.launch(settings);
     const reopened = await desktop.firstWindow();
-    await expect(reopened.getByRole('heading', { name: 'Hotel Karim' })).toBeVisible();
+    await expect(reopened.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible();
     await expect(reopened.locator('html')).toHaveCSS('font-size', '16px');
     const external = [];
     const errors = [];

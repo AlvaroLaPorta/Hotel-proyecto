@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react';
 import { request } from '../api/client';
 
-export function useResource(path, { refreshMs } = {}) {
+export function useResource(path, { refreshMs, timeoutMs, validate } = {}) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    const signal = timeoutMs
+      ? AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])
+      : controller.signal;
 
     async function load() {
       try {
-        const data = await request(path, { signal: controller.signal });
-        if (!controller.signal.aborted) setResult({ path, data });
+        const data = await request(path, { signal });
+        if (validate && !validate(data)) throw new Error('El servidor devolvió una respuesta inesperada.');
+        if (!controller.signal.aborted) setResult({ path, revision, data, updatedAt: new Date() });
       } catch (error) {
         if (!controller.signal.aborted) {
           setResult((previous) => ({
+            ...(previous?.path === path ? previous : undefined),
             path,
-            data: previous?.path === path ? previous.data : undefined,
+            revision,
             error: error.message,
           }));
         }
@@ -24,17 +29,17 @@ export function useResource(path, { refreshMs } = {}) {
     }
 
     load();
-    return () => controller.abort();
-  }, [path, revision]);
+    const refresh = refreshMs ? setTimeout(() => setRevision((value) => value + 1), refreshMs) : undefined;
+    return () => {
+      clearTimeout(refresh);
+      controller.abort();
+    };
+  }, [path, revision, refreshMs, timeoutMs, validate]);
 
-  useEffect(() => {
-    if (!refreshMs) return;
-    const interval = setInterval(() => setRevision((value) => value + 1), refreshMs);
-    return () => clearInterval(interval);
-  }, [refreshMs]);
-
+  const current = result?.path === path ? result : null;
   return {
-    ...(result?.path === path ? result : { loading: true }),
+    ...(current ?? { loading: true }),
+    pending: current?.revision !== revision,
     reload: () => setRevision((value) => value + 1),
   };
 }

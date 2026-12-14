@@ -4,7 +4,8 @@ const { mkdir, rename, rm, writeFile } = require('node:fs/promises');
 const { homedir } = require('node:os');
 const { dirname, join, resolve } = require('node:path');
 const { backup, DatabaseSync } = require('node:sqlite');
-const { normalizeDni } = require('./services/common');
+const { normalizeDni, normalizeSearch } = require('./services/common');
+const { importCompany } = require('./services/empresas');
 
 const projectRoot = resolve(__dirname, '..');
 const largeRooms = new Set([3, 7, 10, 13, 17, 20]);
@@ -22,22 +23,36 @@ const requiredColumns = {
 const schema = `
   CREATE TABLE IF NOT EXISTS habitaciones (
     id INTEGER PRIMARY KEY, numero INTEGER NOT NULL UNIQUE, piso INTEGER NOT NULL,
-    tipo TEXT NOT NULL, capacidad INTEGER NOT NULL, disponible INTEGER, en_mantenimiento INTEGER
+    tipo TEXT NOT NULL, capacidad INTEGER NOT NULL, disponible INTEGER, en_mantenimiento INTEGER,
+    limpieza_pendiente_id TEXT
   );
   CREATE TABLE IF NOT EXISTS ingresos (
     id INTEGER PRIMARY KEY, titular TEXT NOT NULL, dni_titular TEXT
+  );
+  CREATE TABLE IF NOT EXISTS empresas (
+    id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, clave TEXT NOT NULL UNIQUE
   );
   CREATE TABLE IF NOT EXISTS clientes (
     id INTEGER PRIMARY KEY, dni TEXT UNIQUE, nombre TEXT NOT NULL, apellido TEXT NOT NULL,
     telefono TEXT, empresa TEXT, direccion TEXT, hospedaje_desde DATE, hospedaje_hasta DATE,
     habitacion_id INTEGER REFERENCES habitaciones (id), ingreso_id INTEGER REFERENCES ingresos (id),
-    activo INTEGER, created_at DATETIME
+    activo INTEGER, created_at DATETIME, empresa_id INTEGER REFERENCES empresas (id)
   );
   CREATE TABLE IF NOT EXISTS estadias (
     id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes (id), habitacion_id INTEGER,
-    habitacion_numero INTEGER, desde DATE, hasta DATE, salida_real DATETIME,
-    ingreso_id INTEGER REFERENCES ingresos (id), created_at DATETIME
+    habitacion_numero INTEGER, desde DATE, hasta DATE, salida_real DATETIME, cierre_automatico INTEGER,
+    traslado INTEGER, ingreso_id INTEGER REFERENCES ingresos (id), created_at DATETIME
   );
+  CREATE TABLE IF NOT EXISTS periodos_contrato (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, empresa TEXT NOT NULL,
+    desde DATE NOT NULL, hasta DATE NOT NULL CHECK (hasta > desde), empresa_id INTEGER REFERENCES empresas (id)
+  );
+  CREATE TABLE IF NOT EXISTS habitaciones_contrato (
+    periodo_id INTEGER NOT NULL REFERENCES periodos_contrato (id) ON DELETE CASCADE,
+    habitacion_id INTEGER NOT NULL REFERENCES habitaciones (id),
+    PRIMARY KEY (periodo_id, habitacion_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_habitaciones_contrato_habitacion ON habitaciones_contrato (habitacion_id);
 `;
 
 function databasePath(override = process.env.HOTEL_DB_PATH) {
@@ -95,6 +110,21 @@ function validateSchema(db, file) {
   }
 }
 
+function migrateCompanies(db) {
+  for (const table of ['periodos_contrato', 'clientes']) {
+    if (!tableColumns(db, table).has('empresa_id')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN empresa_id INTEGER REFERENCES empresas (id)`);
+      const rows = db.prepare(`SELECT id, empresa FROM ${table} WHERE empresa IS NOT NULL ORDER BY id`).all();
+      const assign = db.prepare(`UPDATE ${table} SET empresa_id = ?, empresa = ? WHERE id = ?`);
+      for (const row of rows) {
+        const company = importCompany(db, row.empresa);
+        if (company) assign.run(company.id, company.nombre, row.id);
+      }
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_empresa ON ${table} (empresa_id)`);
+  }
+}
+
 function seedRooms(db, numbers) {
   const insert = db.prepare(`
     INSERT INTO habitaciones (numero, piso, tipo, capacidad, disponible, en_mantenimiento)
@@ -111,16 +141,28 @@ function openDatabase(file = databasePath()) {
   const db = new DatabaseSync(file, { timeout: 5000 });
   try {
     db.function('normalize_dni', { deterministic: true, directOnly: true }, normalizeDni);
+    db.function('normalize_search', { deterministic: true, directOnly: true }, normalizeSearch);
     writeTransaction(db, () => {
       validateSchema(db, file);
       db.exec(schema);
+      migrateCompanies(db);
+      if (!tableColumns(db, 'habitaciones').has('limpieza_pendiente_id')) {
+        db.exec('ALTER TABLE habitaciones ADD COLUMN limpieza_pendiente_id TEXT');
+      }
       for (const name of bookingTables) {
         if (!tableColumns(db, name).has('ingreso_id')) {
           db.exec(`ALTER TABLE ${name} ADD COLUMN ingreso_id INTEGER REFERENCES ingresos (id)`);
         }
       }
-      if (!tableColumns(db, 'estadias').has('salida_real')) {
+      const stayColumns = tableColumns(db, 'estadias');
+      if (!stayColumns.has('salida_real')) {
         db.exec('ALTER TABLE estadias ADD COLUMN salida_real DATETIME');
+      }
+      if (!stayColumns.has('cierre_automatico')) {
+        db.exec('ALTER TABLE estadias ADD COLUMN cierre_automatico INTEGER');
+      }
+      if (!stayColumns.has('traslado')) {
+        db.exec('ALTER TABLE estadias ADD COLUMN traslado INTEGER');
       }
       if (!db.prepare('SELECT 1 FROM habitaciones LIMIT 1').get()) {
         seedRooms(db, Array.from({ length: 20 }, (_, index) => index + 1));

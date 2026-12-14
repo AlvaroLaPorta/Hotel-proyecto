@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { useResource } from '../hooks/useResource';
 import { localDateISO } from '../utils/dates';
 import { Actions, Button, Feedback, Field } from './UI';
 import styles from './GuestForm.module.css';
@@ -8,11 +9,13 @@ const textFields = [
   ['nombre', 'Nombre', true],
   ['apellido', 'Apellido', true],
   ['telefono', 'Teléfono'],
-  ['empresa', 'Empresa'],
 ];
 
 function contactValues(guest) {
-  return Object.fromEntries(textFields.map(([name]) => [name, guest?.[name] || '']));
+  return {
+    ...Object.fromEntries(textFields.map(([name]) => [name, guest?.[name] || ''])),
+    empresa_id: guest?.empresa_id == null ? '' : String(guest.empresa_id),
+  };
 }
 
 export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave, onCancel, onOpenGuest, busy }) {
@@ -27,12 +30,14 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
   }));
   const [lookup, setLookup] = useState(null);
   const [searchRevision, searchAgain] = useState(0);
+  const companies = useResource('/empresas', { timeoutMs: 10_000, validate: Array.isArray });
   const dni = values.dni.trim();
   const lookupEnabled = checkIn || Boolean(onOpenGuest);
   const matchedGuest = lookup?.dni === dni ? lookup.guest : null;
   const lookupPending = lookupEnabled && Boolean(dni) && lookup?.dni !== dni;
   const openExisting = Boolean(onOpenGuest && matchedGuest);
   const submitDisabled = busy || lookupPending || openExisting;
+  const companyInList = companies.data?.some(({ id }) => String(id) === values.empresa_id);
 
   useEffect(() => {
     if (!lookupEnabled || !dni) return;
@@ -80,7 +85,7 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
     <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();
       if (submitDisabled) return;
-      onSave(values);
+      onSave({ ...values, empresa_id: values.empresa_id ? Number(values.empresa_id) : null });
     }}>
       <fieldset disabled={busy}>
         <div className={styles.search}>
@@ -102,7 +107,17 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
               <input {...control(name)} required={required} readOnly={openExisting} type={name === 'telefono' ? 'tel' : 'text'} />
             </Field>
           ))}
+          <Field label="Empresa">
+            <select {...control('empresa_id')} disabled={openExisting || !companies.data}>
+              <option value="">Sin empresa</option>
+              {values.empresa_id && !companyInList && (
+                <option value={values.empresa_id}>{(matchedGuest ?? guest)?.empresa}</option>
+              )}
+              {companies.data?.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
+            </select>
+          </Field>
         </div>
+        {companies.error && <Actions><Feedback error="No se pudieron consultar las empresas." /><Button onClick={companies.reload}>Reintentar</Button></Actions>}
         {showStay && (
           <div className={styles.grid}>
             <Field label="Desde"><input {...control('hospedaje_desde')} type="date" /></Field>

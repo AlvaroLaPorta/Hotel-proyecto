@@ -6,6 +6,8 @@ const { createBackup, projectRoot, writeTransaction } = require('./database');
 const { serializeGuest, serializeRoom } = require('./models');
 const clients = require('./services/clientes');
 const { ApiError, integer } = require('./services/common');
+const contracts = require('./services/contratos');
+const companies = require('./services/empresas');
 const stays = require('./services/estadias');
 const rooms = require('./services/habitaciones');
 
@@ -63,7 +65,7 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
     const page = Math.max(1, integer(firstQuery(req, 'page')) ?? 1);
     const perPage = integer(firstQuery(req, 'per_page')) ?? 10;
     if (perPage < 1) throw new ApiError('La cantidad por página debe ser al menos 1');
-    const filters = Object.fromEntries(['nombre', 'empresa', 'telefono', 'dni', 'dni_exacto']
+    const filters = Object.fromEntries(['nombre', 'empresa', 'empresa_id', 'telefono', 'dni', 'dni_exacto']
       .map((key) => [key, (firstQuery(req, key) ?? '').trim()]));
     res.json(clients.listGuests(db, filters, page, perPage));
   });
@@ -100,6 +102,11 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
     const data = objectBody(req, 'Revisá los datos de la habitación');
     res.json(writeTransaction(db, () => serializeRoom(db, rooms.updateRoom(db, id, data))));
   });
+  api.put('/habitaciones/:id/limpieza', (req, res) => {
+    const id = routeId(req);
+    const { limpieza_pendiente_id } = objectBody(req, 'Revisá la limpieza pendiente.');
+    res.json(writeTransaction(db, () => serializeRoom(db, rooms.completeCleaning(db, id, limpieza_pendiente_id))));
+  });
 
   api.post('/checkin', (req, res) => {
     const data = objectBody(req, 'Revisá los datos del check-in');
@@ -116,9 +123,9 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   });
   api.post('/checkout-guest/:id', (req, res) => {
     const id = routeId(req);
-    const { habitacion_id } = objectBody(req, 'Revisá los datos del check-out', { optional: true });
+    const { habitacion_id, hasta_actual } = objectBody(req, 'Revisá los datos del check-out', { optional: true });
     res.json(writeTransaction(db, () => {
-      const room = stays.checkoutGuest(db, id, habitacion_id);
+      const room = stays.checkoutGuest(db, id, habitacion_id, hasta_actual);
       return room ? serializeRoom(db, room) : { ok: true };
     }));
   });
@@ -127,6 +134,33 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
     res.json({ ok: true, liberadas: released });
   });
   api.get('/proximas-salidas', (_req, res) => res.json(stays.upcomingDepartures(db)));
+  api.get('/empresas', (_req, res) => res.json(companies.listCompanies(db)));
+  api.post('/empresas', (req, res) => {
+    const data = objectBody(req, 'Revisá los datos de la empresa.');
+    res.status(201).json(writeTransaction(db, () => companies.saveCompany(db, null, data)));
+  });
+  api.put('/empresas/:id', (req, res) => {
+    const data = objectBody(req, 'Revisá los datos de la empresa.');
+    res.json(writeTransaction(db, () => companies.saveCompany(db, routeId(req), data)));
+  });
+  api.post('/estadias/:id/ampliar', (req, res) => {
+    const data = objectBody(req, 'Revisá los datos de la extensión.');
+    res.json(writeTransaction(db, () => stays.extendStay(db, routeId(req), data)));
+  });
+  api.get('/calendario-contratos', (req, res) => {
+    res.json(contracts.contractPeriods(db, firstQuery(req, 'desde'), firstQuery(req, 'hasta')));
+  });
+  api.post('/calendario-contratos', (req, res) => {
+    const data = objectBody(req, 'Revisá los datos del período.');
+    res.status(201).json(writeTransaction(db, () => contracts.savePeriod(db, null, data)));
+  });
+  api.put('/calendario-contratos/:id', (req, res) => {
+    const data = objectBody(req, 'Revisá los datos del período.');
+    res.json(writeTransaction(db, () => contracts.savePeriod(db, routeId(req), data)));
+  });
+  api.delete('/calendario-contratos/:id', (req, res) => {
+    res.json(writeTransaction(db, () => contracts.deletePeriod(db, routeId(req))));
+  });
   api.post('/respaldo', async (_req, res) => res.json({ ruta: await createBackup(db) }));
   app.use('/api', api);
 

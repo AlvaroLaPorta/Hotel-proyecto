@@ -1,3 +1,5 @@
+const { isSpecialRoom, maintenanceBlock } = require('./services/habitaciones');
+
 const guestQuery = `
   SELECT c.*, h.numero AS habitacion_numero, i.id AS reserva_id, i.titular, i.dni_titular
   FROM clientes c
@@ -29,6 +31,7 @@ function serializeGuest(row) {
     apellido: row.apellido,
     telefono: row.telefono || '',
     empresa: row.empresa || '',
+    empresa_id: row.empresa_id ?? null,
     hospedaje_desde: row.hospedaje_desde || '',
     hospedaje_hasta: row.hospedaje_hasta || '',
     habitacion_id: row.habitacion_id,
@@ -59,14 +62,17 @@ function guestById(db, id) {
 function serializeRoom(db, room) {
   const active = db.prepare(`${guestQuery} WHERE c.habitacion_id = ? AND c.activo = 1 ORDER BY c.id`)
     .all(room.id).map(serializeGuest);
+  const special = isSpecialRoom(room);
   return {
     id: room.id,
     numero: room.numero,
     piso: room.piso,
     tipo: room.tipo,
     capacidad: room.capacidad,
-    disponible: !room.en_mantenimiento && active.length === 0,
+    disponible: !room.en_mantenimiento && !room.limpieza_pendiente_id && !special && active.length === 0,
     en_mantenimiento: room.en_mantenimiento === null ? null : Boolean(room.en_mantenimiento),
+    bloqueo_mantenimiento: !room.en_mantenimiento && !special ? maintenanceBlock(db, room.id, active.length > 0) : null,
+    limpieza_pendiente_id: room.limpieza_pendiente_id,
     clientes_activos: active,
     cantidad_huespedes: active.length,
   };

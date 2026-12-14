@@ -11,7 +11,6 @@ export default function RoomEditor({ room, onCancel, onSaved }) {
     const form = new FormData(event.currentTarget);
     if (await action.run(() => api.saveRoom(room.id, {
       numero: Number(form.get('numero')),
-      tipo: form.get('tipo'),
       capacidad: Number(form.get('capacidad')),
     }))) onSaved();
   }
@@ -19,13 +18,10 @@ export default function RoomEditor({ room, onCancel, onSaved }) {
   return (
     <form className={styles.roomSettings} onSubmit={save}>
       <Field label="Número"><input name="numero" type="number" defaultValue={room.numero} required disabled={action.busy} /></Field>
-      <Field label="Tipo">
-        <select name="tipo" defaultValue={room.tipo} disabled={action.busy}>
-          <option value="normal">Normal</option>
-          <option value="grande">Grande</option>
-        </select>
+      <Field label="Capacidad máxima">
+        <input name="capacidad" type="number" min={Math.max(1, room.cantidad_huespedes)} defaultValue={room.capacidad}
+          required disabled={action.busy} />
       </Field>
-      <Field label="Capacidad"><input name="capacidad" type="number" min={1} defaultValue={room.capacidad} required disabled={action.busy} /></Field>
       <Actions>
         <Button type="submit" variant="primary" disabled={action.busy}>Guardar</Button>
         <Button onClick={onCancel} disabled={action.busy}>Cancelar</Button>

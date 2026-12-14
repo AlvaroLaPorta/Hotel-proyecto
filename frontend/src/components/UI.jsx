@@ -56,10 +56,11 @@ export function Modal({ title, onClose, busy, wide, children }) {
   );
 }
 
-export function Confirmation({ children, label, onCancel, onConfirm, busy }) {
+export function Confirmation({ children, details, label, onCancel, onConfirm, busy }) {
   return (
     <>
       <p>{children}</p>
+      {details}
       <Actions>
         <Button onClick={onCancel} disabled={busy} autoFocus>Cancelar</Button>
         <Button variant="danger" onClick={onConfirm} disabled={busy}>{label}</Button>

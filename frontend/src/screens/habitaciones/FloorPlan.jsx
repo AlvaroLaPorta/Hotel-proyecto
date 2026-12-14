@@ -1,29 +1,39 @@
 import { useLayoutEffect } from 'react';
-import { roomNumber, roomStatus, specialRooms, statusLabels } from './roomStatus';
+import { roomName, roomNumber, roomStatus, specialRooms, statusLabels } from './roomStatus';
 import styles from './Habitaciones.module.css';
 
 const roomsPerRow = 5;
+const shortStatus = { available: 'Libre', occupied: 'Ocup.', cleaning: 'Limp.', maintenance: 'Mant.', special: 'Interno' };
 
 export function Status({ status }) {
   return <span className={`${styles.status} ${styles[status]}`}>{statusLabels[status]}</span>;
 }
 
-function RoomCard({ room, selected, highlightedStatus, onSelect }) {
+function RoomCard({ room, perspective, selected, highlightedStatus, onSelect }) {
   const status = roomStatus(room);
+  const detail = specialRooms[room.numero] || `${room.cantidad_huespedes}/${room.capacidad} huéspedes`;
   return (
     <button
       type="button"
       className={`${styles.room} ${styles[status]}${room.tipo === 'grande' ? ` ${styles.largeRoom}` : ''}`}
+      aria-label={`${roomName(room)} ${statusLabels[status]} ${detail}`}
       aria-pressed={selected}
       aria-controls="room-details"
       data-highlighted={status === highlightedStatus || undefined}
       onClick={() => onSelect(room)}
     >
-      <span className={styles.roomName}><span className={styles.visuallyHidden}>Habitación </span>{roomNumber(room)}</span>
-      {status !== 'special' && <span className={styles.bedSymbol} aria-hidden="true" />}
-      <Status status={status} />
-      <span className={styles.roomDetail}>{specialRooms[room.numero] || `${room.cantidad_huespedes}/${room.capacidad} huéspedes`}</span>
-      <span className={styles.door} aria-hidden="true" />
+      {perspective && (
+        <>
+          {status !== 'special' && <span className={styles.bedSymbol} aria-hidden="true" />}
+          <span className={styles.door} aria-hidden="true" />
+        </>
+      )}
+      <span className={styles.roomInfo}>
+        <span className={styles.roomName}>{roomNumber(room)}</span>
+        <Status status={status} />
+        <span className={styles.compactStatus} aria-hidden="true">{shortStatus[status]}</span>
+        <span className={styles.roomDetail}>{detail}</span>
+      </span>
     </button>
   );
 }
@@ -54,10 +64,14 @@ export default function FloorPlan({ planRef, rooms, floor, perspective, selected
   }
 
   if (!rooms.length) return <p>No hay habitaciones en este piso.</p>;
-  const renderRoom = (room) => <RoomCard key={room.id} room={room} selected={room.id === selectedId} highlightedStatus={highlightedStatus} onSelect={onSelect} />;
+  const renderRoom = (room) => (
+    <RoomCard key={room.id} room={room} perspective={perspective} selected={room.id === selectedId}
+      highlightedStatus={highlightedStatus} onSelect={onSelect} />
+  );
 
   return (
-    <section id="floor-plan" ref={planRef} aria-label={`Plano del piso ${floor}`} className={styles.plan} onKeyDown={moveFocus}>
+    <section id="floor-plan" ref={planRef} aria-label={`Plano del piso ${floor}`}
+      className={perspective ? styles.plan : `${styles.plan} ${styles.planFlat}`} onKeyDown={moveFocus}>
       <div className={styles.planStage}>
         <div className={styles.planDeck} data-perspective={perspective}>
           <div className={styles.roomRow}>{rooms.slice(0, roomsPerRow).map(renderRoom)}</div>

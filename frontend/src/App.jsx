@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import Icon from './components/Icon';
 import Clientes from './screens/clientes/Clientes';
 import Configuracion from './screens/configuracion/Configuracion';
 import Habitaciones from './screens/habitaciones/Habitaciones';
@@ -8,11 +9,11 @@ import Recepcion from './screens/recepcion/Recepcion';
 import styles from './App.module.css';
 
 const pages = [
-  { path: '/', label: 'Inicio', Screen: Inicio },
-  { path: '/habitaciones', label: 'Habitaciones', Screen: Habitaciones },
-  { path: '/recepcion', label: 'Estadía', Screen: Recepcion },
-  { path: '/clientes', label: 'Clientes', Screen: Clientes },
-  { path: '/configuracion', label: 'Configuración', Screen: Configuracion },
+  { path: '/', label: 'Inicio', icon: 'home', Screen: Inicio },
+  { path: '/habitaciones', label: 'Habitaciones', icon: 'rooms', Screen: Habitaciones },
+  { path: '/recepcion', label: 'Estadía', icon: 'stay', Screen: Recepcion },
+  { path: '/clientes', label: 'Clientes', icon: 'clients', Screen: Clientes },
+  { path: '/configuracion', label: 'Configuración', icon: 'settings', Screen: Configuracion },
 ];
 
 const fontSizes = { small: '13px', normal: '14px', large: '16px' };
@@ -40,16 +41,17 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [pathname]);
   return (
-    <>
+    <div className={styles.shell}>
+      <a className={styles.skip} href="#contenido">Ir al contenido</a>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <Link className={styles.brand} to="/"><img src="/icon.ico" width="44" height="44" alt="" />Hotel Karim</Link>
+          <Link className={styles.brand} to="/"><img src="/icon.ico" width="42" height="42" alt="" />Hotel Karim</Link>
           <nav className={styles.nav} aria-label="Navegación principal">
-            {pages.map(({ path, label }) => <NavLink end key={path} to={path}>{label}</NavLink>)}
+            {pages.map(({ path, label, icon }) => <NavLink end key={path} to={path}><Icon name={icon} />{label}</NavLink>)}
           </nav>
         </div>
       </header>
-      <main className={styles.content}>
+      <main id="contenido" className={styles.content} tabIndex={-1}>
         <Routes>
           {pages.map(({ path, Screen }) => (
             <Route key={path} path={path} element={Screen === Configuracion
@@ -60,6 +62,6 @@ export default function App() {
           <Route path="*" element={<h1>Página no encontrada</h1>} />
         </Routes>
       </main>
-    </>
+    </div>
   );
 }

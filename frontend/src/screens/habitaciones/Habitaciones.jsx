@@ -15,7 +15,7 @@ export default function Habitaciones() {
   const resource = useResource('/habitaciones', { refreshMs: 60_000 });
   const { data: rooms = [], error, loading, reload } = resource;
   const [floor, setFloor] = useState(1);
-  const [perspective, setPerspective] = useState(true);
+  const [perspective, setPerspective] = useState(() => window.matchMedia('(min-width: 48em)').matches);
   const [selectedId, setSelectedId] = useState(null);
   const [highlightedStatus, setHighlightedStatus] = useState(location.state?.highlightedStatus ?? null);
   const [showReset, setShowReset] = useState(false);
@@ -54,7 +54,7 @@ export default function Habitaciones() {
 
   return (
     <div className={styles.roomPage}>
-      <PageHeading title="Habitaciones" description="Plano interactivo de Hotel Karim">
+      <PageHeading title="Habitaciones">
         <Button variant="danger" onClick={() => { reset.clearError(); setShowReset(true); }} disabled={!rooms.length}>Cierre masivo</Button>
       </PageHeading>
       {error && <div className={styles.notice}><Feedback error={error} /><Button onClick={reload}>Reintentar</Button></div>}
@@ -75,24 +75,27 @@ export default function Habitaciones() {
           )}
           {rooms.length > 0 && <RoomSearch rooms={rooms} onSelect={selectRoom} />}
         </div>
-        <div className={styles.legend} role="group" aria-label="Resaltar por estado">
-          {Object.keys(statusLabels).map((status) => (
-            <button type="button" key={status} aria-pressed={highlightedStatus === status}
-              onClick={() => setHighlightedStatus((previous) => previous === status ? null : status)}>
-              <Status status={status} />
-              <b>{floorRooms.filter((room) => roomStatus(room) === status).length}</b>
-            </button>
-          ))}
-        </div>
+        {resource.data && (
+          <div className={styles.legend} role="group" aria-label="Resaltar por estado">
+            {Object.keys(statusLabels).map((status) => (
+              <button type="button" key={status} aria-pressed={highlightedStatus === status}
+                onClick={() => setHighlightedStatus((previous) => previous === status ? null : status)}>
+                <Status status={status} />
+                <b>{floorRooms.filter((room) => roomStatus(room) === status).length}</b>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {loading && <Feedback>Cargando habitaciones…</Feedback>}
       {resource.data && (
         <div className={styles.planWorkspace}>
+          {perspective && floorRooms.length > 0 && <p className={styles.planHint}>Deslizá la maqueta para ver todas las habitaciones.</p>}
           <FloorPlan key={floor} planRef={plan} rooms={floorRooms} floor={floor} perspective={perspective} selectedId={selectedId}
             highlightedStatus={highlightedStatus} onSelect={selectRoom} />
           <section id="room-details" aria-labelledby="room-details-heading" className={styles.details}>
             {selectedRoom ? (
-              <RoomDetails key={selectedRoom.id} room={selectedRoom} headingRef={detailsHeading} onClose={closeDetails} onChange={refreshed} />
+              <RoomDetails key={selectedRoom.id} room={selectedRoom} headingRef={detailsHeading} onClose={closeDetails} onChange={refreshed} onRefresh={reload} />
             ) : (
               <div className={styles.detailContent}>
                 <h2 id="room-details-heading">Ficha de habitación</h2>

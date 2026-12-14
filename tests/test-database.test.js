@@ -13,7 +13,7 @@ function tempDirectory(t) {
   return folder;
 }
 
-test('una base instalada anterior conserva clientes, fechas y ocupación', async (t) => {
+test('una base instalada anterior conserva clientes, fechas y ocupación e importa sus empresas', async (t) => {
   const installed = join(tempDirectory(t), 'Hotel Karim', 'BASE DE DATOS - NO TOCAR', 'hotel.db');
   mkdirSync(dirname(installed), { recursive: true });
   const legacy = new DatabaseSync(installed);
@@ -32,13 +32,24 @@ test('una base instalada anterior conserva clientes, fechas y ocupación', async
       id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes (id), habitacion_id INTEGER,
       habitacion_numero INTEGER, desde DATE, hasta DATE, created_at DATETIME
     );
+    CREATE TABLE periodos_contrato (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, empresa TEXT NOT NULL,
+      desde DATE NOT NULL, hasta DATE NOT NULL CHECK (hasta > desde)
+    );
+    CREATE TABLE habitaciones_contrato (
+      periodo_id INTEGER NOT NULL REFERENCES periodos_contrato (id) ON DELETE CASCADE,
+      habitacion_id INTEGER NOT NULL REFERENCES habitaciones (id),
+      PRIMARY KEY (periodo_id, habitacion_id)
+    );
     INSERT INTO habitaciones VALUES
       (1, 1, 1, 'normal', 2, 1, 0), (11, 11, 2, 'normal', 2, 0, 1),
       (12, 12, 2, 'normal', 2, 0, 0), (13, 13, 2, 'grande', 4, 0, 0);
-    INSERT INTO clientes (id, dni, nombre, apellido, direccion, habitacion_id, activo, created_at) VALUES
-      (1, '99001000', 'Luz', 'Sintética', 'Dirección anterior', NULL, 0, '2026-01-01 10:00:00.123456'),
-      (2, '99001001', 'Huésped', 'Sintético', NULL, 12, 1, '2026-01-03 11:00:00.000000');
+    INSERT INTO clientes (id, dni, nombre, apellido, empresa, direccion, habitacion_id, activo, created_at) VALUES
+      (1, '99001000', 'Luz', 'Sintética', ' ypf ', 'Dirección anterior', NULL, 0, '2026-01-01 10:00:00.123456'),
+      (2, '99001001', 'Huésped', 'Sintético', 'Ypf', NULL, 12, 1, '2026-01-03 11:00:00.000000');
     INSERT INTO estadias VALUES (1, 1, 1, 1, '2026-01-01', '2026-01-02', '2026-01-02 12:00:00.000000');
+    INSERT INTO periodos_contrato VALUES (1, 'YPF', '2026-01-01', '2026-01-03');
+    INSERT INTO habitaciones_contrato VALUES (1, 1);
   `);
   legacy.close();
 
@@ -50,6 +61,11 @@ test('una base instalada anterior conserva clientes, fechas y ocupación', async
     assert.equal(cliente.created_at, '2026-01-01T10:00:00.123456');
     assert.ok(!Object.hasOwn(cliente, 'direccion'));
     assert.equal(cliente.ingreso, null);
+    assert.deepEqual(await get('/empresas'), [{ id: cliente.empresa_id, nombre: 'YPF' }]);
+    assert.equal(cliente.empresa, 'YPF');
+    const [period] = await get('/calendario-contratos?desde=2026-01-01&hasta=2026-01-03');
+    assert.equal(period.empresa_id, cliente.empresa_id);
+    assert.equal(period.empresa, 'YPF');
     const update = await fetch(url + '/clientes/' + cliente.id, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ telefono: '555-0100', direccion: 'Dirección nueva' }),
@@ -62,6 +78,7 @@ test('una base instalada anterior conserva clientes, fechas y ocupación', async
     assert.equal(rooms.get(11).en_mantenimiento, true);
     assert.equal(rooms.get(13).disponible, true);
     assert.equal(rooms.get(12).clientes_activos[0].dni, '99001001');
+    assert.equal(rooms.get(12).clientes_activos[0].empresa_id, cliente.empresa_id);
     assert.ok((await get('/habitaciones/disponibles')).some(({ numero }) => numero === 13));
   } finally {
     await server.close();
@@ -75,6 +92,7 @@ test('una base instalada anterior conserva clientes, fechas y ocupación', async
     const columns = reopened.prepare('SELECT name FROM pragma_table_info(?)').all('estadias').map(({ name }) => name);
     assert.ok(columns.includes('ingreso_id'));
     assert.ok(columns.includes('salida_real'));
+    assert.equal(reopened.prepare('SELECT cierre_automatico FROM estadias WHERE id = 1').get().cierre_automatico, null);
   } finally {
     reopened.close();
   }

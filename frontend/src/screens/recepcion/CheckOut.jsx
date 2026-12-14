@@ -1,17 +1,29 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
+import Icon from '../../components/Icon';
+import StayReview from '../../components/StayReview';
 import { Actions, Button, Confirmation, Feedback, Field, Modal } from '../../components/UI';
 import { useAction } from '../../hooks/useAction';
 import { formatDate } from '../../utils/dates';
+import { normalizeDni } from '../../utils/dni';
 import styles from './Recepcion.module.css';
+
+function searchText(value) {
+  return value.trim().replace(/\s+/gu, ' ').toLocaleLowerCase('es-AR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
+}
 
 function matchesRoom(room, query) {
   if (!query) return true;
   if (/^\d+$/.test(query) && room.numero === Number(query)) return true;
+  const dni = normalizeDni(query);
+  const matchesDni = (value) => {
+    const candidate = normalizeDni(value).toLowerCase();
+    return /^\d+$/u.test(dni) ? candidate.includes(dni) : candidate === dni && Boolean(dni);
+  };
   return room.clientes_activos.some((guest) =>
-    guest.dni === query || guest.ingreso?.dni_titular === query
-    || `${guest.nombre} ${guest.apellido}`.toLowerCase().includes(query)
-    || guest.ingreso?.titular.toLowerCase().includes(query),
+    matchesDni(guest.dni) || matchesDni(guest.ingreso?.dni_titular)
+    || searchText(`${guest.nombre} ${guest.apellido}`).includes(query)
+    || (guest.ingreso && searchText(guest.ingreso.titular).includes(query)),
   );
 }
 
@@ -20,7 +32,8 @@ export default function CheckOut({ rooms, onSaved, onRefresh }) {
   const [confirmation, setConfirmation] = useState(null);
   const action = useAction();
   const occupied = rooms.filter((room) => room.clientes_activos.length > 0);
-  const results = occupied.filter((room) => matchesRoom(room, search.trim().toLowerCase()));
+  const query = searchText(search);
+  const results = occupied.filter((room) => matchesRoom(room, query));
 
   function ask(room, guest) {
     action.clearError();
@@ -45,8 +58,9 @@ export default function CheckOut({ rooms, onSaved, onRefresh }) {
   return (
     <div className={styles.flow}>
       <div className={styles.lookup} role="search" aria-label="Buscar estadías activas">
+        <h2 className={styles.lookupHeading}><Icon name="search" />Buscar estadías activas</h2>
         <Field label="DNI, nombre o número de habitación">
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input type="search" value={search} placeholder="Por ejemplo, los primeros dígitos del DNI" onChange={(event) => setSearch(event.target.value)} />
         </Field>
       </div>
       {results.length === 0 && (
@@ -67,7 +81,7 @@ export default function CheckOut({ rooms, onSaved, onRefresh }) {
                 <div>
                   <strong>{guest.nombre} {guest.apellido}</strong>
                   {guest.dni && <p>DNI {guest.dni}</p>}
-                  {guest.ingreso && <p>Titular de la reserva: {guest.ingreso.titular}</p>}
+                  {guest.ingreso && <p>Titular de la reserva: {guest.ingreso.titular}{guest.ingreso.dni_titular && normalizeDni(guest.dni) !== normalizeDni(guest.ingreso.dni_titular) && ` · DNI ${guest.ingreso.dni_titular}`}</p>}
                   <p>{guest.hospedaje_hasta ? `Salida prevista: ${formatDate(guest.hospedaje_hasta)}` : 'Sin fecha de salida'}</p>
                 </div>
                 <Button
@@ -83,9 +97,10 @@ export default function CheckOut({ rooms, onSaved, onRefresh }) {
       ))}
       {confirmation && (
         <Modal title="Confirmar check-out" onClose={() => setConfirmation(null)} busy={action.busy}>
-          <Confirmation label="Confirmar check-out" onCancel={() => setConfirmation(null)} onConfirm={checkout} busy={action.busy}>
+          <Confirmation label="Confirmar check-out" onCancel={() => setConfirmation(null)} onConfirm={checkout} busy={action.busy}
+            details={<StayReview roomNumber={confirmation.room.numero} guests={confirmation.guest ? [confirmation.guest] : confirmation.room.clientes_activos} />}>
             {confirmation.guest
-              ? `¿Registrar la salida de ${confirmation.guest.nombre} ${confirmation.guest.apellido}?`
+              ? '¿Registrar la salida de este huésped?'
               : `¿Registrar la salida de todas las personas alojadas en la habitación ${confirmation.room.numero}?`}
           </Confirmation>
           <Feedback error={action.error} />

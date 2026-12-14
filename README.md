@@ -30,7 +30,7 @@ Aplicación de escritorio para recepción. Permite consultar la ocupación, las 
 
 Express sirve la entrada compilada de React en las rutas de la aplicación. Los CSS Modules encapsulan los estilos de cada pantalla y componente.
 
-Las habitaciones 2 y 4 corresponden a Almacén y Sala de Termotanque. El cupo y el mantenimiento se validan al asignar una habitación. El check-out automático vence en la fecha local «Hasta» inclusive y se ejecuta al consultar la aplicación. El plano se refresca cada minuto mientras está abierto.
+Las habitaciones 2 y 4 corresponden a Almacén y Sala de Termotanque. El cupo, el mantenimiento y la limpieza se validan al asignar una habitación. La estadía sigue activa durante la fecha local «Hasta». Si recepción no registra la salida ni amplía la estadía, el cierre automático se ejecuta en la primera consulta a partir del día siguiente. Cuando sale el último huésped, la habitación queda pendiente de limpieza. Desde la ficha del plano, **Marcar limpieza completada** permite volver a asignarla si está fuera de mantenimiento. El plano se refresca cada minuto mientras está abierto.
 
 Volver a hacer check-in del mismo huésped en la misma habitación actualiza la estadía activa. Un traslado registra la estadía anterior y recalcula la disponibilidad de ambas habitaciones. La disponibilidad se calcula según los huéspedes activos y el mantenimiento. El historial conserva las fechas planificadas y guarda la fecha y hora efectivas de cada nuevo cierre de estadía.
 

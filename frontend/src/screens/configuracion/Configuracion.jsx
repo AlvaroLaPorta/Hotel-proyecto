@@ -15,8 +15,8 @@ export default function Configuracion({ fontSize, onFontSizeChange }) {
   }
 
   return (
-    <div>
-      <PageHeading title="Configuración" description="Preferencias de recepción" />
+    <div className={styles.screen}>
+      <PageHeading title="Configuración" />
       <section className={styles.panel} aria-labelledby="text-size-heading">
         <h2 id="text-size-heading">Tamaño de texto</h2>
         <Field label="Tamaño de texto">
