@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const origin = 'http://127.0.0.1:5000';
-const root = fileURLToPath(new URL('../../', import.meta.url));
+const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const requireElectron = createRequire(join(root, 'package.json'));
 const legacyPreferences = {
   'hk-theme': 'dark',

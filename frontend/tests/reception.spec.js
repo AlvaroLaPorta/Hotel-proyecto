@@ -41,7 +41,7 @@ test('Inicio distingue carga, fallos, vacío confirmado y datos desactualizados'
 
   roomData = [
     { numero: 1, cantidad_huespedes: 0, en_mantenimiento: null },
-    { numero: 2, cantidad_huespedes: 0, en_mantenimiento: false },
+    { numero: 2, uso_interno: 'Almacén', cantidad_huespedes: 0, en_mantenimiento: false },
   ];
   await rooms.getByRole('button', { name: 'Reintentar la consulta de las habitaciones' }).press('Enter');
   await expect(rooms.getByRole('link', { name: 'Libres 1 habitación' })).toBeVisible();
@@ -420,6 +420,7 @@ test('recepción desde el plano, historial y cierre masivo con confirmación', a
   await dialog.getByRole('button', { name: 'Cancelar' }).click();
   await expect(room(page, 11)).toContainText('Ocupada');
   await page.getByRole('button', { name: 'Cierre masivo', exact: true }).click();
+  await expect(dialog).toContainText('Personas: 2. Habitaciones: 2.');
   await dialog.getByRole('button', { name: 'Confirmar cierre masivo' }).click();
   await expect(room(page, 11)).toContainText('Pendiente de limpieza');
   await details.getByRole('button', { name: 'Marcar limpieza completada' }).click();
@@ -434,7 +435,7 @@ test('recepción desde el plano, historial y cierre masivo con confirmación', a
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: 'Ángela Prueba' }).click();
   const history = page.getByRole('region', { name: 'Historial de estadías' });
-  await expect(history).toContainText('2 estadías cerradas');
+  await expect(history).toContainText('2 tramos cerrados');
   await expect(history.getByRole('rowheader', { name: '11', exact: true })).toBeVisible();
   await expect(history.getByRole('rowheader', { name: '1', exact: true })).toBeVisible();
   expect(external).toEqual([]);
@@ -455,15 +456,17 @@ test('Clientes conserva los filtros, la página y el foco al volver de una ficha
   const rooms = await (await request.get('/api/habitaciones')).json();
   const departure = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const dateLabel = (date) => date.split('-').reverse().join('/');
-  for (const [number, start, end] of [
-    [3, '2020-01-02', '2020-01-04'],
-    [7, '2022-03-10', '2022-03-13'],
-    [6, departure, departure],
-  ]) {
+  for (const [number, start] of [[3, '2020-01-02'], [7, '2022-03-10'], [6, '2022-03-14']]) {
     const roomId = rooms.find((room) => room.numero === number).id;
-    await expect(await request.post('/api/checkin', {
-      data: { dni, habitacion_id: roomId, hospedaje_desde: start, hospedaje_hasta: end },
-    })).toBeOK();
+    const { cliente } = await (await request.get('/api/clientes/buscar-dni/' + dni)).json();
+    const response = await request.post('/api/checkin', {
+      data: { dni, version: cliente.version, habitacion_id: roomId, hospedaje_desde: start, hospedaje_hasta: departure },
+    });
+    await expect(response).toBeOK();
+    if (number !== 6) {
+      const [current] = (await response.json()).clientes_activos;
+      await expect(await request.post('/api/checkout-guest/' + current.id, { data: current })).toBeOK();
+    }
   }
 
   await page.goto('/clientes');
@@ -509,9 +512,9 @@ test('Clientes conserva los filtros, la página y el foco al volver de una ficha
   const history = page.getByRole('table', { name: 'Historial de estadías' });
   await expect(history.getByRole('rowheader')).toHaveText(['7', '3']);
   await expect(history.getByRole('row').nth(1)).toContainText('10/03/2022');
-  await expect(history.getByRole('row').nth(1)).toContainText('13/03/2022');
+  await expect(history.getByRole('row').nth(1)).toContainText(dateLabel(departure));
   await expect(history.getByRole('row').nth(2)).toContainText('02/01/2020');
-  await expect(history.getByRole('row').nth(2)).toContainText('04/01/2020');
+  await expect(history.getByRole('row').nth(2)).toContainText('Salida manual');
   await page.getByRole('button', { name: 'Volver a clientes' }).click();
 
   await search.getByRole('button', { name: 'Limpiar' }).click();
@@ -551,18 +554,20 @@ test('Clientes conserva los filtros, la página y el foco al volver de una ficha
   await expect(filters).toContainText(person.empresa);
   await expect(guest).toBeFocused();
 
+  const { cliente } = await (await request.get('/api/clientes/buscar-dni/' + dni)).json();
+  await expect(await request.post('/api/checkout-guest/' + cliente.id, { data: cliente })).toBeOK();
   await guest.press('Enter');
   await page.getByRole('button', { name: 'Editar cliente' }).click();
   await expect(dialog.getByLabel('Dirección')).toHaveCount(0);
   await dialog.getByLabel('Teléfono').fill('555-0198 / 555-0200');
   await dialog.getByRole('button', { name: 'Guardar' }).click();
   await expect(page.getByRole('region', { name: 'Datos del cliente' })).toContainText('555-0198 / 555-0200');
-  await page.getByRole('button', { name: 'Eliminar cliente' }).click();
+  await page.getByRole('button', { name: 'Archivar cliente' }).click();
   await dialog.getByRole('button', { name: 'Cancelar' }).click();
-  await expect(history.getByRole('rowheader')).toHaveText(['7', '3']);
-  await page.getByRole('button', { name: 'Eliminar cliente' }).click();
-  await dialog.getByRole('button', { name: 'Eliminar cliente' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Cliente eliminado.' })).toBeVisible();
+  await expect(history.getByRole('rowheader')).toHaveText(['6', '7', '3']);
+  await page.getByRole('button', { name: 'Archivar cliente' }).click();
+  await dialog.getByRole('button', { name: 'Archivar cliente' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Cliente archivado.' })).toBeVisible();
   await expect(pagination).toHaveText('10 clientes');
   await expect(exactDni).toBeFocused();
 
@@ -570,6 +575,13 @@ test('Clientes conserva los filtros, la página y el foco al volver de una ficha
   await expect(filters).not.toContainText(person.empresa);
   await expect(additional).toBeFocused();
   await search.getByRole('button', { name: 'Limpiar' }).click();
+  await page.getByRole('button', { name: 'Ver archivados' }).click();
+  await results.getByRole('button', { name: 'Eva Coincidencia' }).click();
+  await expect(history.getByRole('rowheader')).toHaveText(['6', '7', '3']);
+  await page.getByRole('button', { name: 'Restaurar cliente' }).click();
+  await dialog.getByRole('button', { name: 'Restaurar cliente' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Cliente restaurado.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Volver al listado' }).click();
   await exactDni.fill('99002775');
   await page.getByRole('button', { name: 'Registrar este DNI' }).click();
   await expect(dialogDni).toHaveValue('99002775');
@@ -745,4 +757,45 @@ test('Configuración conserva el tamaño de texto', async ({ page }) => {
   await expect(page.locator('html')).toHaveCSS('font-size', '16px');
   await page.getByRole('button', { name: 'Crear copia de seguridad' }).click();
   await expect(page.getByRole('status')).toContainText('Copia creada en:');
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Descargar copia' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^hotel-.*\.db$/);
+});
+
+test('el plano rechaza un cierre viejo, refresca ocupantes y confirma el traslado antes de cambiar de habitación', async ({ page, request }) => {
+  const rooms = await (await request.get('/api/habitaciones')).json();
+  const origin = rooms.find(({ numero }) => numero === 8);
+  const arrival = await request.post('/api/checkin', { data: {
+    dni: '99009980', nombre: 'Ana', apellido: 'Anterior', habitacion_id: origin.id,
+  } });
+  await expect(arrival).toBeOK();
+  const [first] = (await arrival.json()).clientes_activos;
+  await page.goto('/habitaciones');
+  await room(page, 8).click();
+  const details = page.locator('#room-details');
+  const dialog = page.getByRole('dialog');
+  await expect(details.getByRole('button', { name: 'Eliminar' })).toHaveCount(0);
+  await details.getByRole('button', { name: 'Check-out total' }).click();
+  await expect(dialog).toContainText('Ana Anterior');
+  const closed = await request.post('/api/checkout-guest/' + first.id, { data: first });
+  await expect(closed).toBeOK();
+  await expect(await request.put('/api/habitaciones/' + origin.id + '/limpieza', { data: await closed.json() })).toBeOK();
+  const dni = '99009981';
+  await expect(await request.post('/api/checkin', { data: {
+    dni, nombre: 'Beatriz', apellido: 'Nueva', habitacion_id: origin.id,
+  } })).toBeOK();
+  await dialog.getByRole('button', { name: 'Confirmar check-out total' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(details.getByRole('alert')).toContainText('Cambió la ocupación');
+  await expect(details).toContainText('Beatriz Nueva');
+  await room(page, 9).click();
+  await details.getByRole('button', { name: 'Check-in', exact: true }).click();
+  await findGuest(dialog, dni, 'Cliente encontrado');
+  await dialog.getByRole('button', { name: 'Revisar traslado' }).click();
+  await expect(dialog).toContainText('de la habitación 8 a la 9');
+  await expect(dialog).toContainText('Titular: Sin titular registrado');
+  await expect(room(page, 8)).toContainText('Ocupada');
+  await dialog.getByRole('button', { name: 'Confirmar traslado' }).click();
+  await expect(details).toContainText('Beatriz Nueva');
+  await expect(room(page, 8)).toContainText('Pendiente de limpieza');
 });

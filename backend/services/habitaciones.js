@@ -1,9 +1,7 @@
 const { ApiError, getOrMissing, integer, localDate } = require('./common');
 
-const specialRooms = new Set([2, 4]);
-
 function isSpecialRoom(room) {
-  return specialRooms.has(room.numero);
+  return room.uso_interno != null;
 }
 
 function roomById(db, id) {
@@ -20,10 +18,10 @@ function availableRooms(db) {
   return db.prepare(`
     SELECT h.id, h.numero, h.piso, h.tipo
     FROM habitaciones h
-    WHERE h.en_mantenimiento IS NOT 1 AND h.limpieza_pendiente_id IS NULL AND h.numero NOT IN (?, ?)
+    WHERE h.en_mantenimiento IS NOT 1 AND h.limpieza_pendiente_id IS NULL AND h.uso_interno IS NULL
       AND NOT EXISTS (SELECT 1 FROM clientes c WHERE c.habitacion_id = h.id AND c.activo = 1)
     ORDER BY h.piso, h.numero
-  `).all(...specialRooms);
+  `).all();
 }
 
 function activeGuests(db, roomId) {
@@ -50,19 +48,19 @@ function syncAvailability(db, roomId) {
   db.prepare(`
     UPDATE habitaciones
     SET disponible = CASE
-      WHEN en_mantenimiento OR limpieza_pendiente_id IS NOT NULL OR numero IN (?, ?)
+      WHEN en_mantenimiento OR limpieza_pendiente_id IS NOT NULL OR uso_interno IS NOT NULL
         OR EXISTS (SELECT 1 FROM clientes WHERE habitacion_id = habitaciones.id AND activo = 1)
       THEN 0 ELSE 1 END
     WHERE id = ?
-  `).run(...specialRooms, roomId);
+  `).run(roomId);
 }
 
 function roomAfterDeparture(db, roomId) {
   db.prepare(`
     UPDATE habitaciones SET limpieza_pendiente_id = lower(hex(randomblob(16)))
-    WHERE id = ? AND numero NOT IN (?, ?) AND limpieza_pendiente_id IS NULL
+    WHERE id = ? AND uso_interno IS NULL AND limpieza_pendiente_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM clientes WHERE habitacion_id = habitaciones.id AND activo = 1)
-  `).run(roomId, ...specialRooms);
+  `).run(roomId);
   syncAvailability(db, roomId);
 }
 

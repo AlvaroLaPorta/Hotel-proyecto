@@ -47,7 +47,7 @@ function dateOffset(days) {
 }
 
 test('las empresas del catálogo se reutilizan por ID o por nombre y los huéspedes se buscan sin importar mayúsculas ni tildes', async (t) => {
-  const { request, ids } = await fixture(t);
+  const { request, ids, guest } = await fixture(t);
   const newCompany = await request('/empresas', 'POST', { nombre: ' ypf ' });
   assert.equal(newCompany.status, 201);
   const { id } = newCompany.data;
@@ -83,7 +83,7 @@ test('las empresas del catálogo se reutilizan por ID o por nombre y los huéspe
   assert.equal(updated.empresa, 'YPF S.A.');
   assert.equal(updated.empresa_id, id);
 
-  const cleared = await request(`/clientes/${first.data.id}`, 'PUT', { empresa_id: null });
+  const cleared = await request(`/clientes/${first.data.id}`, 'PUT', { version: (await guest(first.data.dni)).version, empresa_id: null });
   assert.equal(cleared.data.empresa_id, null);
   assert.equal(cleared.data.empresa, '');
 });
@@ -104,21 +104,21 @@ test('los ingresos y traslados a una habitación reservada requieren la empresa 
   const outsider = (await request('/clientes', 'POST', clientData('99008012', { empresa_id: otra.id }))).data;
   const endAfterContract = { hospedaje_desde: today, hospedaje_hasta: dateOffset(2) };
   const group = {
-    titular_id: holder.id, titular_se_hospeda: true, habitacion_id: reserved,
-    huespedes: [{ dni: outsider.dni }], ...endAfterContract,
+    titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: true, habitacion_id: reserved,
+    huespedes: [{ ...outsider, cliente_id: outsider.id }], ...endAfterContract,
   };
   const blocked = await request('/checkin-grupal', 'POST', group);
   assert.equal(blocked.status, 409);
   assert.match(blocked.data.error, /reservada para YPF/);
   assert.equal((await room(3)).cantidad_huespedes, 0);
-  assert.equal((await request('/checkin', 'POST', { dni: outsider.dni, habitacion_id: reserved })).status, 409);
-  assert.equal((await request(`/clientes/${outsider.id}`, 'PUT', { habitacion_id: reserved, ...endAfterContract })).status, 409);
-  assert.equal((await request('/checkin', 'POST', { dni: outsider.dni, habitacion_id: ids.get(1), ...endAfterContract })).status, 201);
+  assert.equal((await request('/checkin', 'POST', { dni: outsider.dni, version: outsider.version, habitacion_id: reserved })).status, 409);
+  assert.equal((await request(`/clientes/${outsider.id}`, 'PUT', { version: outsider.version, habitacion_id: reserved, ...endAfterContract })).status, 409);
+  assert.equal((await request('/checkin', 'POST', { dni: outsider.dni, version: outsider.version, habitacion_id: ids.get(1), ...endAfterContract })).status, 201);
   assert.equal((await request('/checkin-grupal', 'POST', {
     ...group, huespedes: [{ nombre: 'María', apellido: 'Prueba', empresa_id: ypf.id }],
   })).status, 201);
   assert.equal((await room(3)).cantidad_huespedes, 2);
-  assert.equal((await request(`/clientes/${holder.id}`, 'PUT', { empresa_id: otra.id })).status, 409);
+  assert.equal((await request(`/clientes/${holder.id}`, 'PUT', { version: (await room(3)).clientes_activos.find((item) => item.id === holder.id).version, empresa_id: otra.id })).status, 409);
 });
 
 test('el calendario guarda períodos, detecta cruces y permite recambio el día de salida', async (t) => {
@@ -172,21 +172,21 @@ test('alta, búsqueda por DNI, ingreso, salida e historial individual', async (t
   const { id } = created.data;
   assert.equal((await guest(dni)).id, id);
 
-  const checkedIn = await request('/checkin', 'POST', { dni, habitacion_id: ids.get(11) });
+  const checkedIn = await request('/checkin', 'POST', { dni, version: created.data.version, habitacion_id: ids.get(11) });
   assert.equal(checkedIn.status, 201);
   assert.equal(checkedIn.data.cantidad_huespedes, 1);
   assert.equal((await request('/clientes?solo_nuevo=1', 'POST', clientData(dni, { nombre: 'Otro nombre' }))).status, 409);
   assert.equal((await guest(dni)).nombre, 'Alicia');
   assert.equal((await guest(dni)).habitacion_numero, 11);
 
-  const checkout = await request(`/checkout-guest/${id}`, 'POST');
+  const checkout = await request(`/checkout-guest/${id}`, 'POST', checkedIn.data.clientes_activos[0]);
   assert.equal(checkout.data.disponible, false);
   assert.ok(checkout.data.limpieza_pendiente_id);
   const closed = await history(dni);
   assert.equal(closed.cliente.activo, false);
   assert.equal(closed.total_estadias, 1);
   assert.equal(closed.estadias[0].habitacion_numero, 11);
-  assert.deepEqual((await request(`/checkout-guest/${id}`, 'POST')).data, { ok: true });
+  assert.equal((await request(`/checkout-guest/${id}`, 'POST', checkedIn.data.clientes_activos[0])).status, 409);
   assert.equal((await history(dni)).total_estadias, 1);
   assert.equal((await request('/clientes?dni=0101')).data.total, 1);
 });
@@ -199,7 +199,7 @@ test('las próximas salidas incluyen fechas previstas y salidas registradas', as
   assert.equal((await checkin(11, '99000112', { hospedaje_hasta: registered })).status, 201);
   assert.equal((await checkin(12, '99000113', { hospedaje_hasta: dateOffset(8) })).status, 201);
   const { id } = await guest('99000112');
-  assert.equal((await request(`/checkout-guest/${id}`, 'POST')).status, 200);
+  assert.equal((await request(`/checkout-guest/${id}`, 'POST', await guest('99000112'))).status, 200);
 
   const response = await request('/proximas-salidas');
   assert.equal(response.status, 200);
@@ -232,12 +232,12 @@ test('ampliar desde Inicio revisa noches agregadas y exige confirmar los cruces 
   const contract = { empresa: 'Petrolera A', desde: tomorrow, hasta: dateOffset(3), habitaciones_ids: [roomId] };
   const booked = await request('/calendario-contratos', 'POST', contract);
   assert.equal(booked.status, 201);
-  assert.equal((await request(path, 'POST', { habitacion_id: roomId, hasta_actual: today, hasta: today })).status, 400);
+  assert.equal((await request(path, 'POST', { version: (await guest(dni)).version, habitacion_id: roomId, hasta_actual: today, hasta: today })).status, 400);
   assert.equal((await request(path, 'POST', { habitacion_id: 99, hasta_actual: today, hasta: tomorrow })).status, 409);
 
-  const endOnArrival = await request(path, 'POST', { habitacion_id: roomId, hasta_actual: today, hasta: tomorrow });
+  const endOnArrival = await request(path, 'POST', { version: (await guest(dni)).version, habitacion_id: roomId, hasta_actual: today, hasta: tomorrow });
   assert.equal(endOnArrival.data.cliente.hospedaje_hasta, tomorrow);
-  const extension = { habitacion_id: roomId, hasta_actual: tomorrow, hasta: later };
+  const extension = { version: endOnArrival.data.cliente.version, habitacion_id: roomId, hasta_actual: tomorrow, hasta: later };
   const review = await request(path, 'POST', extension);
   assert.equal(review.data.cruces[0].empresa, 'Petrolera A');
   assert.equal((await guest(dni)).hospedaje_hasta, tomorrow);
@@ -253,14 +253,14 @@ test('ampliar desde Inicio revisa noches agregadas y exige confirmar los cruces 
 
   const accepted = await request(path, 'POST', { ...extension, confirmacion_cruces: staleReview.data.confirmacion_cruces });
   assert.equal(accepted.data.cliente.hospedaje_hasta, later);
-  assert.equal((await request(path, 'POST', extension)).data.cliente.hospedaje_hasta, later);
+  assert.equal((await request(path, 'POST', { ...extension, version: accepted.data.cliente.version })).data.cliente.hospedaje_hasta, later);
   assert.equal((await guest('99000802')).hospedaje_hasta, today);
   assert.equal((await room(1)).cantidad_huespedes, 2);
   assert.equal((await history(dni)).total_estadias, 0);
 
   const checkout = `/checkout-guest/${id}`;
-  assert.equal((await request(checkout, 'POST', { habitacion_id: roomId, hasta_actual: tomorrow })).status, 409);
-  assert.equal((await request(checkout, 'POST', { habitacion_id: roomId, hasta_actual: later })).status, 200);
+  assert.equal((await request(checkout, 'POST', { version: accepted.data.cliente.version, habitacion_id: roomId, hasta_actual: tomorrow })).status, 409);
+  assert.equal((await request(checkout, 'POST', { version: accepted.data.cliente.version, habitacion_id: roomId, hasta_actual: later })).status, 200);
   const agenda = (await request('/proximas-salidas')).data;
   assert.ok(agenda.some((departure) => departure.registrada && departure.fecha === later && departure.fecha_registro === today));
   assert.equal((await history(dni)).total_estadias, 1);
@@ -293,7 +293,7 @@ test('la búsqueda normaliza el DNI, conserva ceros e informa duplicados anterio
   assert.equal((await request('/clientes?dni_exacto=12.345.678')).data.total, 2);
   assert.equal((await request('/clientes?dni=678%209')).data.total, 1);
   assert.equal((await request('/clientes/buscar-dni/006789')).data.cliente.nombre, 'Tres');
-  assert.equal((await request(`/clientes/${created.data.id}`, 'PUT', { dni: '00 6789' })).status, 409);
+  assert.equal((await request(`/clientes/${created.data.id}`, 'PUT', { version: created.data.version, dni: '00 6789' })).status, 409);
 });
 
 test('dos respaldos simultáneos incluyen los cambios de SQLite en WAL', async (t) => {
@@ -327,10 +327,10 @@ test('el cupo aplica al ingreso, al alta con habitación y a la asignación post
   assert.equal((await checkin(1, '99000203')).status, 400);
   assert.equal((await request('/clientes', 'POST', clientData('99000204', { habitacion_id: roomId }))).status, 400);
   assert.deepEqual((await request('/clientes/buscar-dni/99000204')).data, { found: false });
-  const { id } = (await request('/clientes', 'POST', clientData('99000205'))).data;
-  assert.equal((await request(`/clientes/${id}`, 'PUT', { habitacion_id: roomId })).status, 400);
+  const { id, version } = (await request('/clientes', 'POST', clientData('99000205'))).data;
+  assert.equal((await request(`/clientes/${id}`, 'PUT', { version, habitacion_id: roomId })).status, 400);
   assert.equal((await request(`/habitaciones/${roomId}`, 'PUT', { capacidad: 1 })).status, 400);
-  assert.equal((await checkin(1, '99000201')).status, 201);
+  assert.equal((await checkin(1, '99000201', { version: (await history('99000201')).cliente.version })).status, 201);
   assert.equal((await history('99000201')).total_estadias, 0);
   assert.equal((await room(1)).cantidad_huespedes, 2);
 
@@ -353,9 +353,9 @@ test('el ingreso grupal conserva al titular y registra solo a quienes se hospeda
   const to = dateOffset(2);
   const roomId = ids.get(1);
   const data = {
-    titular_id: holder.id, titular_se_hospeda: true, habitacion_id: roomId,
+    titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: true, habitacion_id: roomId,
     hospedaje_desde: from, hospedaje_hasta: to,
-    huespedes: [{ dni: registered.dni }, companion],
+    huespedes: [{ ...registered, cliente_id: registered.id }, companion],
   };
 
   assert.equal((await request('/checkin-grupal', 'POST', data)).status, 400);
@@ -372,9 +372,9 @@ test('el ingreso grupal conserva al titular y registra solo a quienes se hospeda
   assert.deepEqual(guests[1].ingreso, booking);
   assert.equal((await request('/checkin-grupal', 'POST', data)).status, 409);
 
-  assert.equal((await request(`/checkout-guest/${registered.id}`, 'POST', { habitacion_id: ids.get(11) })).status, 409);
-  assert.equal((await request(`/checkout/${roomId}`, 'POST', { huespedes_ids: [registered.id] })).status, 409);
-  assert.equal((await request(`/checkout/${roomId}`, 'POST', { huespedes_ids: guests.map(({ id }) => id) })).status, 200);
+  assert.equal((await request(`/checkout-guest/${registered.id}`, 'POST', { version: (await guest(registered.dni)).version, habitacion_id: ids.get(11) })).status, 409);
+  assert.equal((await request(`/checkout/${roomId}`, 'POST', snapshot(guests.slice(0, 1)))).status, 409);
+  assert.equal((await request(`/checkout/${roomId}`, 'POST', snapshot(guests))).status, 200);
   assert.ok((await room(1)).limpieza_pendiente_id);
   for (const { dni } of guests) {
     const closed = await history(dni);
@@ -405,7 +405,7 @@ test('las habitaciones en mantenimiento y los espacios internos excluyen nuevas 
   assert.equal(occupied.status, 409);
   assert.match(occupied.data.error, /huéspedes alojados/);
   assert.equal((await room(1)).en_mantenimiento, false);
-  const { data: closed } = await request(`/checkout/${id}`, 'POST');
+  const { data: closed } = await request(`/checkout/${id}`, 'POST', snapshot((await room(1)).clientes_activos));
   assert.equal(closed.disponible, false);
   assert.equal(closed.cantidad_huespedes, 0);
   assert.equal((await request(path, 'PUT', { en_mantenimiento: true })).data.en_mantenimiento, true);
@@ -460,21 +460,21 @@ test('solo la última salida genera una limpieza y completar la limpieza habilit
   const cleaningPath = `/habitaciones/${roomId}/limpieza`;
   await checkin(1, first);
   await checkin(1, second);
-  await request(`/checkout-guest/${(await guest(first)).id}`, 'POST');
+  await request(`/checkout-guest/${(await guest(first)).id}`, 'POST', await guest(first));
   assert.equal((await room(1)).cantidad_huespedes, 1);
   assert.equal((await room(1)).limpieza_pendiente_id, null);
   assert.equal((await request(cleaningPath, 'PUT', { limpieza_pendiente_id: 'anterior' })).status, 409);
 
-  await request(`/checkout-guest/${(await guest(second)).id}`, 'POST');
+  await request(`/checkout-guest/${(await guest(second)).id}`, 'POST', await guest(second));
   const pending = await room(1);
   assert.equal(pending.disponible, false);
   assert.ok(pending.limpieza_pendiente_id);
-  assert.equal((await request(`/checkout/${roomId}`, 'POST')).data.limpieza_pendiente_id, pending.limpieza_pendiente_id);
+  assert.equal((await request(`/checkout/${roomId}`, 'POST', snapshot((await room(1)).clientes_activos))).data.limpieza_pendiente_id, pending.limpieza_pendiente_id);
   assert.equal((await request('/habitaciones/disponibles')).data.some(({ id }) => id === roomId), false);
-  assert.equal((await checkin(1, first)).status, 409);
-  assert.equal((await request(`/clientes/${(await guest(first)).id}`, 'PUT', { habitacion_id: roomId })).status, 409);
+  assert.equal((await checkin(1, first, { version: (await guest(first)).version })).status, 409);
+  assert.equal((await request(`/clientes/${(await guest(first)).id}`, 'PUT', { version: (await guest(first)).version, habitacion_id: roomId })).status, 409);
   assert.equal((await request('/checkin-grupal', 'POST', {
-    habitacion_id: roomId, titular_id: (await guest(first)).id, titular_se_hospeda: true,
+    habitacion_id: roomId, titular_id: (await guest(first)).id, titular_version: (await guest(first)).version, titular_se_hospeda: true,
     hospedaje_desde: dateOffset(0), hospedaje_hasta: dateOffset(1), huespedes: [],
   })).status, 409);
 
@@ -482,9 +482,9 @@ test('solo la última salida genera una limpieza y completar la limpieza habilit
   assert.equal((await request(cleaningPath, 'PUT', originalCleaning)).data.disponible, true);
   assert.equal((await request(cleaningPath, 'PUT', originalCleaning)).data.disponible, true);
   assert.equal((await request('/habitaciones/disponibles')).data.some(({ id }) => id === roomId), true);
-  assert.equal((await checkin(1, first)).status, 201);
+  assert.equal((await checkin(1, first, { version: (await guest(first)).version })).status, 201);
 
-  await request(`/checkout/${roomId}`, 'POST');
+  await request(`/checkout/${roomId}`, 'POST', snapshot((await room(1)).clientes_activos));
   assert.notEqual((await room(1)).limpieza_pendiente_id, pending.limpieza_pendiente_id);
   assert.equal((await request(cleaningPath, 'PUT', originalCleaning)).status, 409);
   assert.equal((await room(1)).disponible, false);
@@ -526,8 +526,8 @@ test('el cierre masivo guarda las estadías de ambos pisos y respeta mantenimien
   await checkin(1, '99000601');
   await checkin(11, '99000602');
   await request(`/habitaciones/${ids.get(12)}`, 'PUT', { en_mantenimiento: true });
-  assert.deepEqual((await request('/reset-all', 'POST')).data, { ok: true, liberadas: 2 });
-  assert.deepEqual((await request('/reset-all', 'POST')).data, { ok: true, liberadas: 0 });
+  assert.deepEqual((await request('/reset-all', 'POST', snapshot((await request('/habitaciones')).data.flatMap((item) => item.clientes_activos)))).data, { ok: true, liberadas: 2 });
+  assert.deepEqual((await request('/reset-all', 'POST', snapshot([]))).data, { ok: true, liberadas: 0 });
   assert.ok((await room(1)).limpieza_pendiente_id);
   assert.ok((await room(11)).limpieza_pendiente_id);
   assert.equal((await room(12)).disponible, false);
@@ -539,18 +539,149 @@ test('el cierre masivo guarda las estadías de ambos pisos y respeta mantenimien
 test('el traslado conserva las fechas anteriores y marca para limpieza la habitación que se desocupa', async (t) => {
   const { request, room, ids, guest, history, checkin } = await fixture(t);
   const dni = '99000701';
-  const firstStart = dateOffset(1);
+  const firstStart = dateOffset(-2);
   await checkin(1, dni, { hospedaje_desde: firstStart });
   const { id } = await guest(dni);
   assert.equal((await request(`/clientes/${id}`, 'PUT', {
-    habitacion_id: ids.get(11), hospedaje_desde: dateOffset(2),
+    version: (await guest(dni)).version, origen_id: ids.get(1), habitacion_id: ids.get(11), hospedaje_desde: dateOffset(0),
   })).status, 200);
   assert.ok((await room(1)).limpieza_pendiente_id);
   assert.equal((await room(11)).disponible, false);
   const [stay] = (await history(dni)).estadias;
   assert.equal(stay.habitacion_numero, 1);
   assert.equal(stay.desde, firstStart);
-  assert.equal((await request(`/clientes/${id}`, 'DELETE')).status, 200);
-  assert.ok((await room(11)).limpieza_pendiente_id);
-  assert.equal((await request(`/clientes/${id}/historial`)).status, 404);
+  assert.equal((await request(`/clientes/${id}`, 'DELETE', await guest(dni))).status, 409);
+  assert.equal((await room(11)).cantidad_huespedes, 1);
+  assert.equal((await history(dni)).total_estadias, 1);
+});
+
+function snapshot(guests) {
+  return { huespedes: guests.map(({ id, habitacion_id, version }) => ({ id, habitacion_id, version })) };
+}
+
+test('un reingreso en la misma habitación invalida cierres, edición y ampliación anteriores', async (t) => {
+  const { request, room, guest, checkin } = await fixture(t);
+  const dni = '99009111';
+  const dates = { hospedaje_hasta: dateOffset(1) };
+  await checkin(1, dni, dates);
+  const first = await guest(dni);
+  const individual = '/checkout-guest/' + first.id;
+  const total = '/checkout/' + first.habitacion_id;
+  const previous = snapshot([first]);
+  for (const path of [individual, total, '/reset-all']) {
+    assert.notEqual((await request(path, 'POST')).status, 200);
+  }
+  assert.equal((await request(individual, 'POST', first)).status, 200);
+  const pending = await room(1);
+  await request('/habitaciones/' + pending.id + '/limpieza', 'PUT', pending);
+  assert.equal((await checkin(1, dni, { ...dates, version: (await guest(dni)).version })).status, 201);
+  assert.equal((await request(individual, 'POST', first)).status, 409);
+  assert.equal((await request(total, 'POST', previous)).status, 409);
+  assert.equal((await request('/reset-all', 'POST', previous)).status, 409);
+  assert.equal((await request('/clientes/' + first.id, 'PUT', { version: first.version, nombre: 'Otro' })).status, 409);
+  assert.equal((await request('/estadias/' + first.id + '/ampliar', 'POST', {
+    ...first, hasta_actual: dates.hospedaje_hasta, hasta: dateOffset(3),
+  })).status, 409);
+  assert.equal((await guest(dni)).activo, true);
+  const current = snapshot([(await guest(dni))]);
+  await checkin(11, '99009112');
+  assert.equal((await request('/reset-all', 'POST', current)).status, 409);
+  assert.equal((await room(1)).cantidad_huespedes, 1);
+  assert.equal((await room(11)).cantidad_huespedes, 1);
+});
+
+test('archivar conserva el historial y un guardado viejo no modifica otra ficha', async (t) => {
+  const { request, guest, checkin } = await fixture(t);
+  await checkin(1, '99009120');
+  const active = await guest('99009120');
+  const path = '/clientes/' + active.id;
+  assert.equal((await request(path, 'DELETE', active)).status, 409);
+  await request('/checkout-guest/' + active.id, 'POST', active);
+  const previous = await guest(active.dni);
+  assert.equal((await request(path, 'DELETE', active)).status, 409);
+  assert.equal((await request(path, 'DELETE', previous)).status, 200);
+  assert.equal((await request('/clientes')).data.total, 0);
+  assert.equal((await request('/clientes?archivados=1')).data.total, 1);
+  const next = (await request('/clientes', 'POST', clientData('99009121'))).data;
+  assert.notEqual(next.id, active.id);
+  assert.equal((await request(path, 'PUT', { version: previous.version, nombre: 'Otro' })).status, 409);
+  assert.equal((await guest(next.dni)).nombre, 'Alicia');
+  const history = (await request(path + '/historial')).data;
+  assert.equal(history.total_estadias, 1);
+  assert.equal(history.cliente.archivado, true);
+  assert.equal((await request(path, 'PUT', { version: history.cliente.version, archivado: false })).status, 200);
+  assert.equal((await request('/clientes')).data.total, 2);
+});
+
+test('las fechas inválidas no activan ni trasladan huéspedes; hoy es inclusivo', async (t) => {
+  const { request, guest, room, ids, checkin } = await fixture(t);
+  const dni = '99009131';
+  for (const dates of [
+    { hospedaje_desde: dateOffset(1) }, { hospedaje_hasta: dateOffset(-1) },
+    { hospedaje_hasta: '2026-02-31' }, { hospedaje_desde: 'no válida' },
+  ]) {
+    assert.equal((await checkin(1, dni, dates)).status, 400);
+    assert.equal(await guest(dni), undefined);
+  }
+  assert.equal((await checkin(1, dni, { hospedaje_hasta: dateOffset(0) })).status, 201);
+  const current = await guest(dni);
+  assert.equal((await request('/clientes/' + current.id, 'PUT', {
+    version: current.version, habitacion_id: ids.get(11), hospedaje_hasta: '2026-02-31',
+  })).status, 400);
+  assert.equal((await room(1)).cantidad_huespedes, 1);
+  assert.equal((await room(11)).disponible, true);
+});
+
+test('un traslado confirmado conserva titular, deja dos tramos y una sola salida incluso al reingresar', async (t) => {
+  const { request, guest, checkin, room, history, ids } = await fixture(t);
+  const dni = '99009140';
+  const holder = (await request('/clientes', 'POST', clientData(dni))).data;
+  const dates = { hospedaje_desde: dateOffset(-2), hospedaje_hasta: dateOffset(5) };
+  const group = { ...dates, titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: true,
+    habitacion_id: ids.get(1), huespedes: [] };
+  assert.equal((await request('/checkin-grupal', 'POST', group)).status, 201);
+  const before = await guest(dni);
+  assert.equal((await checkin(11, dni, { ...dates, version: before.version })).status, 409);
+  assert.equal((await room(11)).disponible, true);
+  assert.equal((await checkin(11, dni, { ...dates, version: before.version, origen_id: ids.get(1) })).status, 201);
+  const moved = await guest(dni);
+  assert.deepEqual(moved.ingreso, before.ingreso);
+  assert.equal(moved.hospedaje_desde, dateOffset(0));
+  assert.equal((await request('/checkout-guest/' + holder.id, 'POST', moved)).status, 200);
+  const stays = (await history(dni)).estadias;
+  assert.deepEqual(stays.map((stay) => stay.motivo), ['salida', 'traslado']);
+  assert.ok(stays.every((stay) => stay.ingreso.id === before.ingreso.id));
+  assert.equal((await checkin(12, dni, { version: (await guest(dni)).version })).status, 201);
+  const agenda = (await request('/proximas-salidas')).data;
+  assert.deepEqual(agenda.filter((event) => event.registrada).map((event) => event.habitacion_numero), [11]);
+});
+
+test('no se sustituye la identidad revisada de un acompañante', async (t) => {
+  const { request, room, ids } = await fixture(t);
+  const holder = (await request('/clientes', 'POST', clientData('99009151'))).data;
+  const other = (await request('/clientes', 'POST', clientData('99009152'))).data;
+  const group = { titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: false,
+    habitacion_id: ids.get(1), hospedaje_desde: dateOffset(0), hospedaje_hasta: dateOffset(0) };
+  for (const companion of [{ ...other, cliente_id: null }, { ...other, cliente_id: other.id, nombre: 'Otra' }]) {
+    assert.equal((await request('/checkin-grupal', 'POST', { ...group, huespedes: [companion] })).status, 409);
+    assert.equal((await room(1)).disponible, true);
+  }
+  assert.equal((await request('/checkin-grupal', 'POST', {
+    ...group, huespedes: [{ ...other, cliente_id: other.id }],
+  })).status, 201);
+});
+
+test('el uso interno sigue a la habitación al renumerarla y no se asigna', async (t) => {
+  const { request, room, ids } = await fixture(t);
+  const id = ids.get(2);
+  const renamed = await request('/habitaciones/' + id, 'PUT', { numero: 22 });
+  assert.equal(renamed.status, 200);
+  assert.equal((await room(22)).uso_interno, 'Almacén');
+  assert.equal(renamed.data.asignable, false);
+  assert.equal(renamed.data.disponible, false);
+  assert.equal((await request('/habitaciones/disponibles')).data.some((item) => item.id === id), false);
+  assert.equal((await request('/checkin', 'POST', clientData('99009161', { habitacion_id: id }))).status, 400);
+  const regular = await request('/habitaciones/' + ids.get(1), 'PUT', { numero: 2 });
+  assert.equal(regular.data.asignable, true);
+  assert.equal(regular.data.disponible, true);
 });

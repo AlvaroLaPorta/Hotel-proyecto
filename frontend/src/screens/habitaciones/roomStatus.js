@@ -1,4 +1,3 @@
-export const specialRooms = { 2: 'Almacén', 4: 'Sala de Termotanque' };
 export const statusLabels = {
   available: 'Disponible',
   occupied: 'Ocupada',
@@ -8,7 +7,7 @@ export const statusLabels = {
 };
 
 export function roomStatus(room) {
-  if (specialRooms[room.numero]) return 'special';
+  if (room.uso_interno) return 'special';
   if (room.en_mantenimiento) return 'maintenance';
   if (room.limpieza_pendiente_id) return 'cleaning';
   return room.cantidad_huespedes ? 'occupied' : 'available';

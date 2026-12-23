@@ -43,14 +43,15 @@ export default function CheckOut({ rooms, onSaved, onRefresh }) {
   async function checkout() {
     const { room, guest } = confirmation;
     const result = await action.run(() => guest
-      ? api.checkOutGuest(guest.id, room.id)
-      : api.checkOutRoom(room.id, room.clientes_activos.map(({ id }) => id)));
+      ? api.checkOutGuest(guest.id, room.id, undefined, guest.version)
+      : api.checkOutRoom(room.id, room.clientes_activos));
     if (result) {
       setConfirmation(null);
       onSaved(guest
         ? `Check-out de ${guest.nombre} ${guest.apellido} registrado.`
         : `Check-out de la habitación ${room.numero} registrado.`);
     } else {
+      setConfirmation(null);
       onRefresh();
     }
   }
@@ -63,6 +64,7 @@ export default function CheckOut({ rooms, onSaved, onRefresh }) {
           <input type="search" value={search} placeholder="Por ejemplo, los primeros dígitos del DNI" onChange={(event) => setSearch(event.target.value)} />
         </Field>
       </div>
+      {!confirmation && <Feedback error={action.error} />}
       {results.length === 0 && (
         <Feedback>{occupied.length ? 'No encontramos estadías activas para esa búsqueda.' : 'No hay huéspedes alojados.'}</Feedback>
       )}

@@ -1,16 +1,20 @@
 import { useEffect, useRef } from 'react';
 import { Actions, Button, Feedback } from '../../components/UI';
-import { formatDate } from '../../utils/dates';
+import { formatDate, formatDateTime, localDateISO } from '../../utils/dates';
 import { useResource } from '../../hooks/useResource';
 import styles from './Clientes.module.css';
 
-function duration({ desde, hasta }) {
-  if (!desde || !hasta) return '—';
-  const days = (Date.parse(hasta) - Date.parse(desde)) / 86_400_000;
+const reasons = { traslado: 'Traslado', vencimiento: 'Cierre automático', salida: 'Salida manual' };
+
+function duration({ desde, salida_real, motivo }) {
+  if (!desde || !salida_real || !motivo || motivo === 'vencimiento') return '—';
+  const end = localDateISO(new Date(salida_real + 'Z'));
+  const days = (Date.parse(end) - Date.parse(desde)) / 86_400_000;
+  if (!Number.isFinite(days) || days < 0) return '—';
   return `${days} ${days === 1 ? 'día' : 'días'}`;
 }
 
-export default function ClientDetails({ guest, notice, onBack, onEdit, onDelete, onAssign }) {
+export default function ClientDetails({ guest, notice, onBack, onEdit, onArchive, onAssign }) {
   const { data, loading, error, reload } = useResource(`/clientes/${guest.id}/historial`);
   const heading = useRef(null);
   const client = data?.cliente;
@@ -37,9 +41,11 @@ export default function ClientDetails({ guest, notice, onBack, onEdit, onDelete,
         </div>
         {client && (
           <Actions>
-            {!isStaying && <Button variant="primary" onClick={() => onAssign(client)}>Asignar habitación</Button>}
-            <Button onClick={() => onEdit(client, reload)}>Editar cliente</Button>
-            <Button variant="danger" onClick={() => onDelete(client)}>Eliminar cliente</Button>
+            {!client.archivado && !isStaying && <Button variant="primary" onClick={() => onAssign(client)}>Asignar habitación</Button>}
+            {!client.archivado && <Button onClick={() => onEdit(client, reload)}>Editar cliente</Button>}
+            {!isStaying && <Button onClick={() => onArchive(client, reload)}>
+              {client.archivado ? 'Restaurar cliente' : 'Archivar cliente'}
+            </Button>}
           </Actions>
         )}
       </header>
@@ -75,18 +81,23 @@ export default function ClientDetails({ guest, notice, onBack, onEdit, onDelete,
           <section aria-labelledby="stay-history">
             <div className={styles.historyHeading}>
               <h2 id="stay-history">Historial de estadías</h2>
-              {data.total_estadias > 0 && <span>{data.total_estadias} {data.total_estadias === 1 ? 'estadía cerrada' : 'estadías cerradas'}</span>}
+              {data.total_estadias > 0 && <span>{data.total_estadias} {data.total_estadias === 1 ? 'tramo cerrado' : 'tramos cerrados'}</span>}
             </div>
             {data.estadias.length ? (
               <div className={styles.tableFrame}>
                 <table aria-labelledby="stay-history" className={styles.historyTable}>
-                  <thead><tr>{['Habitación', 'Desde', 'Hasta', 'Duración'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                  <thead><tr>{['Habitación', 'Desde', 'Salida prevista', 'Cierre registrado', 'Duración', 'Titular'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
                   <tbody>{data.estadias.map((stay) => (
                     <tr key={stay.id}>
                       <th scope="row">{stay.habitacion_numero ?? '—'}</th>
                       <td>{formatDate(stay.desde)}</td>
                       <td>{formatDate(stay.hasta)}</td>
+                      <td>
+                        {reasons[stay.motivo] || 'Motivo no registrado'}
+                        {stay.salida_real && <div>{formatDateTime(stay.salida_real + 'Z')}</div>}
+                      </td>
                       <td>{duration(stay)}</td>
+                      <td>{stay.ingreso?.titular || '—'}</td>
                     </tr>
                   ))}</tbody>
                 </table>

@@ -68,7 +68,7 @@ test('una base instalada anterior conserva clientes, fechas y ocupación e impor
     assert.equal(period.empresa, 'YPF');
     const update = await fetch(url + '/clientes/' + cliente.id, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telefono: '555-0100', direccion: 'Dirección nueva' }),
+      body: JSON.stringify({ version: cliente.version, telefono: '555-0100', direccion: 'Dirección nueva' }),
     });
     assert.equal((await update.json()).telefono, '555-0100');
     const { estadias: [stay] } = await get('/clientes/' + cliente.id + '/historial');

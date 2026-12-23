@@ -1,7 +1,7 @@
 const { createHash } = require('node:crypto');
 const { writeTransaction } = require('../database');
 const { guestById, stayQuery, serializeGuest, serializeStay } = require('../models');
-const { ApiError, getOrMissing, localDate, parseDate, utcTimestamp } = require('./common');
+const { ApiError, getOrMissing, localDate, parseDate, utcTimestamp, verifyVersion } = require('./common');
 const { overlappingPeriods, verifyReservationCompanies } = require('./contratos');
 const { activeGuests, roomAfterDeparture, roomById, syncAvailability, verifyAssignment } = require('./habitaciones');
 
@@ -19,20 +19,20 @@ function upcomingDepartures(db) {
   const limit = localDate(date);
   const departures = db.prepare(`
     SELECT c.id AS id, 'activa' AS tipo, h.id AS habitacion_id, h.numero AS habitacion_numero, c.nombre, c.apellido,
-           c.hospedaje_desde AS entrada, c.hospedaje_hasta AS fecha, 0 AS registrada,
+           c.hospedaje_desde AS entrada, c.hospedaje_hasta AS fecha, 0 AS registrada, c.version,
            NULL AS salida_real, NULL AS fecha_registro, NULL AS cierre_automatico
     FROM clientes c
     LEFT JOIN habitaciones h ON h.id = c.habitacion_id
     WHERE c.activo = 1 AND c.hospedaje_hasta BETWEEN ? AND ?
     UNION ALL
-    SELECT e.id, 'registrada', e.habitacion_id, e.habitacion_numero, c.nombre, c.apellido, e.desde, e.hasta, 1,
+    SELECT e.id, 'registrada', e.habitacion_id, e.habitacion_numero, c.nombre, c.apellido, e.desde, e.hasta, 1, NULL,
            strftime('%Y-%m-%dT%H:%M:%fZ', e.salida_real), date(e.salida_real, 'localtime'), e.cierre_automatico
     FROM estadias e
     JOIN clientes c ON c.id = e.cliente_id
-    WHERE (e.traslado = 0 OR (e.traslado IS NULL AND c.activo = 0))
-      AND (e.hasta BETWEEN ? AND ? OR date(e.salida_real, 'localtime') = ?)
+    WHERE e.traslado = 0
+      AND date(e.salida_real, 'localtime') = ?
     ORDER BY fecha, id, registrada
-  `).all(today, limit, today, limit, today);
+  `).all(today, limit, today);
   return departures.map((departure) => ({
     ...departure,
     registrada: Boolean(departure.registrada),
@@ -48,6 +48,7 @@ function extendStay(db, guestId, data) {
   if (!guest.activo || !guest.habitacion_id || guest.habitacion_id !== data.habitacion_id) {
     throw new ApiError('Esta estadía ya no está activa en esa habitación. Volvé a consultar la agenda.', 409);
   }
+  verifyVersion(guest, data.version);
   const current = parseDate(guest.hospedaje_hasta);
   if (current === end) return { cliente: serializeGuest(guest) };
   if (current !== expected) throw new ApiError('La salida prevista cambió. Volvé a consultar la agenda.', 409);
@@ -85,8 +86,8 @@ function assignGuest(db, guest, room) {
   if (room && (moving || !guest.activo)) verifyAssignment(db, room);
   if (guest.activo && moving) recordStay(db, guest, { transfer: Boolean(room) });
 
-  db.prepare('UPDATE clientes SET habitacion_id = ?, activo = ?, ingreso_id = ? WHERE id = ?')
-    .run(nextRoom, Number(Boolean(room)), moving ? null : guest.ingreso_id, guest.id);
+  db.prepare('UPDATE clientes SET archivado = 0, habitacion_id = ?, activo = ?, ingreso_id = ? WHERE id = ?')
+    .run(nextRoom, Number(Boolean(room)), guest.activo && room ? guest.ingreso_id : null, guest.id);
   if (previousRoom && moving) {
     if (guest.activo) roomAfterDeparture(db, previousRoom);
     else syncAvailability(db, previousRoom);
@@ -113,37 +114,44 @@ function expireStays(db) {
   writeTransaction(db, () => closeStays(db, db.prepare(`SELECT * ${expired} ORDER BY id`).all(today), { automatic: true }));
 }
 
-function checkoutGuest(db, guestId, expectedRoom = null, expectedEnd) {
+function checkoutGuest(db, guestId, data) {
   const guest = getOrMissing(guestById(db, guestId));
-  if (expectedRoom != null && (!guest.activo || guest.habitacion_id !== expectedRoom)) {
+  verifyVersion(guest, data.version);
+  if (!guest.activo || !guest.habitacion_id || guest.habitacion_id !== data.habitacion_id) {
     throw new ApiError('El huésped ya no está alojado en esa habitación.', 409);
   }
-  if (expectedEnd !== undefined && guest.hospedaje_hasta !== expectedEnd) {
+  if (data.hasta_actual !== undefined && guest.hospedaje_hasta !== data.hasta_actual) {
     throw new ApiError('La salida prevista cambió. Volvé a consultar la agenda.', 409);
   }
   closeStays(db, [guest]);
-  return guest.habitacion_id ? roomById(db, guest.habitacion_id) : null;
+  return roomById(db, guest.habitacion_id);
 }
 
-function checkoutRoom(db, roomId, expectedGuestIds = null) {
+function verifyOccupancy(guests, expected) {
+  if (!Array.isArray(expected)) throw new ApiError('Revisá la lista de huéspedes');
+  const remaining = new Map(guests.map((guest) => [guest.id, guest]));
+  for (const item of expected) {
+    const guest = remaining.get(item?.id);
+    if (!guest || guest.habitacion_id !== item.habitacion_id || guest.version !== item.version) {
+      throw new ApiError('Cambió la ocupación. Revisá los huéspedes y volvé a confirmar.', 409);
+    }
+    remaining.delete(item.id);
+  }
+  if (remaining.size) throw new ApiError('Cambió la ocupación. Revisá los huéspedes y volvé a confirmar.', 409);
+}
+
+function checkoutRoom(db, roomId, expected) {
   getOrMissing(roomById(db, roomId));
   const guests = activeGuests(db, roomId);
-  if (expectedGuestIds != null) {
-    if (!Array.isArray(expectedGuestIds) || expectedGuestIds.some((id) => !Number.isSafeInteger(id))) {
-      throw new ApiError('Revisá la lista de huéspedes');
-    }
-    const actual = new Set(guests.map(({ id }) => id));
-    if (expectedGuestIds.length !== actual.size || !expectedGuestIds.every((id) => actual.delete(id))) {
-      throw new ApiError('Cambió la ocupación de la habitación. Revisá los huéspedes e intentá de nuevo.', 409);
-    }
-  }
+  verifyOccupancy(guests, expected);
   closeStays(db, guests);
-  if (!guests.length) syncAvailability(db, roomId);
   return roomById(db, roomId);
 }
 
-function checkoutAll(db) {
-  return closeStays(db, db.prepare('SELECT * FROM clientes WHERE activo = 1 ORDER BY id').all());
+function checkoutAll(db, expected) {
+  const guests = db.prepare('SELECT * FROM clientes WHERE activo = 1 ORDER BY id').all();
+  verifyOccupancy(guests, expected);
+  return closeStays(db, guests);
 }
 
 module.exports = { assignGuest, checkoutAll, checkoutGuest, checkoutRoom, expireStays, extendStay, history, upcomingDepartures };

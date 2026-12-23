@@ -1,6 +1,6 @@
 const { timingSafeEqual } = require('node:crypto');
 const { existsSync } = require('node:fs');
-const { join } = require('node:path');
+const { basename, dirname, join } = require('node:path');
 const express = require('express');
 const { createBackup, projectRoot, writeTransaction } = require('./database');
 const { serializeGuest, serializeRoom } = require('./models');
@@ -25,12 +25,11 @@ function routeId(request) {
   return id;
 }
 
-function objectBody(request, message, { optional = false } = {}) {
+function objectBody(request, message) {
   if (!request.is('application/json')) {
-    if (optional) return {};
     throw new ApiError('La solicitud debe contener datos en formato JSON.', 415);
   }
-  const body = request.body ?? (optional ? {} : null);
+  const body = request.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(message);
   return body;
 }
@@ -55,6 +54,19 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   });
 
   const api = express.Router();
+  // La copia debe reflejar el estado previo a cualquier cierre automático.
+  api.post('/respaldo', async (_req, res) => {
+    const ruta = await createBackup(db);
+    res.json({ ruta, descarga: `/api/respaldo/${basename(ruta)}` });
+  });
+  api.get('/respaldo/:nombre', (req, res) => {
+    const { nombre } = req.params;
+    if (!/^hotel-[0-9TZ-]+-[a-f0-9-]{36}\.db$/.test(nombre)) return res.sendStatus(404);
+    res.download(nombre, {
+      root: join(dirname(db.location()), 'RESPALDOS'),
+      headers: { 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin' },
+    });
+  });
   api.use((_req, _res, next) => {
     stays.expireStays(db);
     next();
@@ -65,7 +77,7 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
     const page = Math.max(1, integer(firstQuery(req, 'page')) ?? 1);
     const perPage = integer(firstQuery(req, 'per_page')) ?? 10;
     if (perPage < 1) throw new ApiError('La cantidad por página debe ser al menos 1');
-    const filters = Object.fromEntries(['nombre', 'empresa', 'empresa_id', 'telefono', 'dni', 'dni_exacto']
+    const filters = Object.fromEntries(['nombre', 'empresa', 'empresa_id', 'telefono', 'dni', 'dni_exacto', 'archivados', 'incluir_archivados']
       .map((key) => [key, (firstQuery(req, key) ?? '').trim()]));
     res.json(clients.listGuests(db, filters, page, perPage));
   });
@@ -88,7 +100,8 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   });
   api.delete('/clientes/:id', (req, res) => {
     const id = routeId(req);
-    writeTransaction(db, () => clients.deleteGuest(db, id));
+    const { version } = objectBody(req, 'Revisá la ficha del cliente');
+    writeTransaction(db, () => clients.archiveGuest(db, id, version));
     res.json({ ok: true });
   });
   api.get('/clientes/:id/historial', (req, res) => res.json(stays.history(db, routeId(req))));
@@ -118,19 +131,17 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   });
   api.post('/checkout/:id', (req, res) => {
     const id = routeId(req);
-    const { huespedes_ids } = objectBody(req, 'Revisá los datos del check-out', { optional: true });
-    res.json(writeTransaction(db, () => serializeRoom(db, stays.checkoutRoom(db, id, huespedes_ids))));
+    const { huespedes } = objectBody(req, 'Revisá los datos del check-out');
+    res.json(writeTransaction(db, () => serializeRoom(db, stays.checkoutRoom(db, id, huespedes))));
   });
   api.post('/checkout-guest/:id', (req, res) => {
     const id = routeId(req);
-    const { habitacion_id, hasta_actual } = objectBody(req, 'Revisá los datos del check-out', { optional: true });
-    res.json(writeTransaction(db, () => {
-      const room = stays.checkoutGuest(db, id, habitacion_id, hasta_actual);
-      return room ? serializeRoom(db, room) : { ok: true };
-    }));
+    const data = objectBody(req, 'Revisá los datos del check-out');
+    res.json(writeTransaction(db, () => serializeRoom(db, stays.checkoutGuest(db, id, data))));
   });
-  api.post('/reset-all', (_req, res) => {
-    const released = writeTransaction(db, () => stays.checkoutAll(db));
+  api.post('/reset-all', (req, res) => {
+    const { huespedes } = objectBody(req, 'Revisá el cierre masivo');
+    const released = writeTransaction(db, () => stays.checkoutAll(db, huespedes));
     res.json({ ok: true, liberadas: released });
   });
   api.get('/proximas-salidas', (_req, res) => res.json(stays.upcomingDepartures(db)));
@@ -161,7 +172,6 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   api.delete('/calendario-contratos/:id', (req, res) => {
     res.json(writeTransaction(db, () => contracts.deletePeriod(db, routeId(req))));
   });
-  api.post('/respaldo', async (_req, res) => res.json({ ruta: await createBackup(db) }));
   app.use('/api', api);
 
   app.use('/assets', express.static(join(distPath, 'assets'), { index: false }));

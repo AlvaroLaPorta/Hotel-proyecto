@@ -18,7 +18,7 @@ function contactValues(guest) {
   };
 }
 
-export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave, onCancel, onOpenGuest, busy }) {
+export default function GuestForm({ roomId, guest, initialDni, checkIn, editStay, onSave, onCancel, onOpenGuest, busy }) {
   const showStay = checkIn || editStay;
   const [values, setValues] = useState(() => ({
     dni: guest?.dni ?? initialDni ?? '',
@@ -34,9 +34,10 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
   const dni = values.dni.trim();
   const lookupEnabled = checkIn || Boolean(onOpenGuest);
   const matchedGuest = lookup?.dni === dni ? lookup.guest : null;
+  const transfer = checkIn && matchedGuest?.activo && matchedGuest.habitacion_id !== roomId;
   const lookupPending = lookupEnabled && Boolean(dni) && lookup?.dni !== dni;
   const openExisting = Boolean(onOpenGuest && matchedGuest);
-  const submitDisabled = busy || lookupPending || openExisting;
+  const submitDisabled = busy || lookupPending || Boolean(lookup?.error) || openExisting;
   const companyInList = companies.data?.some(({ id }) => String(id) === values.empresa_id);
 
   useEffect(() => {
@@ -48,7 +49,14 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
         if (controller.signal.aborted) return;
         if (result.found) {
           setValues((previous) => previous.dni.trim() === dni
-            ? { ...previous, ...contactValues(result.cliente) }
+            ? {
+              ...previous, ...contactValues(result.cliente),
+              ...(checkIn && result.cliente.activo && {
+                hospedaje_desde: result.cliente.habitacion_id === roomId
+                  ? result.cliente.hospedaje_desde || localDateISO() : localDateISO(),
+                hospedaje_hasta: result.cliente.hospedaje_hasta,
+              }),
+            }
             : previous);
         }
         setLookup({ dni, guest: result.cliente });
@@ -59,7 +67,7 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
 
     const timer = setTimeout(search, searchRevision ? 0 : 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [lookupEnabled, dni, searchRevision]);
+  }, [lookupEnabled, dni, searchRevision, checkIn, roomId]);
 
   function control(name) {
     return {
@@ -71,6 +79,7 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
         setValues((previous) => ({
           ...previous,
           ...(dniChanged && matchedGuest && contactValues()),
+          ...(dniChanged && checkIn && matchedGuest?.activo && { hospedaje_desde: localDateISO(), hospedaje_hasta: '' }),
           [name]: value,
         }));
         if (dniChanged) {
@@ -85,7 +94,10 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
     <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();
       if (submitDisabled) return;
-      onSave({ ...values, empresa_id: values.empresa_id ? Number(values.empresa_id) : null });
+      onSave({
+        ...values, version: (guest ?? matchedGuest)?.version, cliente_id: matchedGuest?.id,
+        empresa_id: values.empresa_id ? Number(values.empresa_id) : null,
+      }, transfer ? matchedGuest : null);
     }}>
       <fieldset disabled={busy}>
         <div className={styles.search}>
@@ -97,6 +109,7 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
           matchedGuest ? (
             <div className={styles.lookupResult}>
               <p role="status">Cliente encontrado: <strong>{matchedGuest.nombre} {matchedGuest.apellido}</strong></p>
+              {matchedGuest.archivado && <p>Ficha archivada. Se restaurará al ingresar.</p>}
               {onOpenGuest && <Button onClick={() => onOpenGuest(matchedGuest)}>Abrir ficha</Button>}
             </div>
           ) : <Feedback error={lookup.error}>DNI sin registrar. Completá el nombre y el apellido.</Feedback>
@@ -120,14 +133,14 @@ export default function GuestForm({ guest, initialDni, checkIn, editStay, onSave
         {companies.error && <Actions><Feedback error="No se pudieron consultar las empresas." /><Button onClick={companies.reload}>Reintentar</Button></Actions>}
         {showStay && (
           <div className={styles.grid}>
-            <Field label="Desde"><input {...control('hospedaje_desde')} type="date" /></Field>
-            <Field label="Hasta"><input {...control('hospedaje_hasta')} type="date" min={values.hospedaje_desde || undefined} /></Field>
+            <Field label="Desde"><input {...control('hospedaje_desde')} type="date" max={localDateISO()} readOnly={transfer} required /></Field>
+            <Field label="Hasta"><input {...control('hospedaje_hasta')} type="date" min={localDateISO()} /></Field>
           </div>
         )}
       </fieldset>
       <Actions>
         <Button onClick={onCancel} disabled={busy}>Cancelar</Button>
-        {!openExisting && <Button variant="primary" type="submit" disabled={submitDisabled}>{checkIn ? 'Check-in' : 'Guardar'}</Button>}
+        {!openExisting && <Button variant="primary" type="submit" disabled={submitDisabled}>{transfer ? 'Revisar traslado' : checkIn ? 'Check-in' : 'Guardar'}</Button>}
       </Actions>
     </form>
   );

@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { Actions, Button, Feedback, PageHeading } from '../../components/UI';
 import { useResource } from '../../hooks/useResource';
-import { specialRooms } from '../habitaciones/roomStatus';
 import CheckIn from './CheckIn';
 import CheckOut from './CheckOut';
 import styles from './Recepcion.module.css';
@@ -19,7 +18,7 @@ function ReceptionScreen({ initialGuest, initialMode }) {
   const [mode, setMode] = useState(initialMode === 'check-out' ? 'check-out' : 'check-in');
   const [defaultsVersion, setDefaultsVersion] = useState(0);
   const [notice, setNotice] = useState('');
-  const availableRooms = rooms.data?.filter((room) => room.disponible && !specialRooms[room.numero]) ?? [];
+  const availableRooms = rooms.data?.filter((room) => room.disponible && room.asignable) ?? [];
   const occupiedCount = rooms.data?.filter((room) => room.clientes_activos.length > 0).length;
 
   function saved(message) {

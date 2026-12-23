@@ -41,7 +41,7 @@ function DepartureRow({ departure, onAction }) {
   const { nombre, apellido, habitacion_numero, registrada, cierre_automatico, salida_real } = departure;
   const name = [nombre, apellido].filter((part) => typeof part === 'string').join(' ').trim();
   const registeredTime = formatDateTime(salida_real);
-  const canAct = !registrada && Number.isSafeInteger(departure.habitacion_id)
+  const canAct = !registrada && Number.isSafeInteger(departure.version) && Number.isSafeInteger(departure.habitacion_id)
     && Number.isSafeInteger(habitacion_numero) && isCalendarDate(departure.fecha);
 
   return (
@@ -157,11 +157,16 @@ export default function Inicio() {
   const departures = useResource('/proximas-salidas', { ...resourceOptions, validate: validDepartureList });
   const departuresHeading = useRef(null);
   const [operation, setOperation] = useState(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(null);
   const counts = { available: 0, occupied: 0, cleaning: 0, maintenance: 0 };
+  const occupiedInMaintenance = [];
   for (const room of rooms.data ?? []) {
     const status = roomStatus(room);
     if (status in counts) counts[status] += 1;
+    if (status === 'maintenance' && room.cantidad_huespedes > 0) {
+      counts.occupied += 1;
+      occupiedInMaintenance.push(roomName(room));
+    }
   }
   const statusCards = [
     ['available', 'Libres', counts.available],
@@ -175,9 +180,9 @@ export default function Inicio() {
     rooms.reload();
   }
 
-  function saved(message) {
+  function finished(result) {
     setOperation(null);
-    setNotice(message);
+    setNotice(result);
     refreshReception();
     requestAnimationFrame(() => departuresHeading.current?.focus());
   }
@@ -195,6 +200,7 @@ export default function Inicio() {
         <DashboardPanel
           id="occupancy-heading"
           title="Habitaciones de ambos pisos"
+          description={occupiedInMaintenance.length > 0 && `Con huéspedes y en mantenimiento: ${occupiedInMaintenance.join(', ')}.`}
           resource={rooms}
           subject="las habitaciones"
         >
@@ -228,10 +234,10 @@ export default function Inicio() {
           resource={departures}
           subject="las próximas salidas"
         >
-          <Feedback>{notice}</Feedback>
+          <Feedback error={notice?.error}>{notice?.message}</Feedback>
           {departures.data?.length ? (
             <DepartureAgenda departures={departures.data} onAction={(departure, mode) => {
-              setNotice('');
+              setNotice(null);
               setOperation({ departure, mode });
             }} />
           ) : (
@@ -243,7 +249,7 @@ export default function Inicio() {
         </DashboardPanel>
         <ContractCalendar className={styles.panel} rooms={rooms.data} />
       </div>
-      {operation && <DepartureDialog {...operation} onClose={() => setOperation(null)} onSaved={saved} onRefresh={refreshReception} />}
+      {operation && <DepartureDialog {...operation} onClose={() => setOperation(null)} onFinished={finished} onRefresh={refreshReception} />}
     </div>
   );
 }

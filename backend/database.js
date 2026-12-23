@@ -146,6 +146,20 @@ function openDatabase(file = databasePath()) {
       validateSchema(db, file);
       db.exec(schema);
       migrateCompanies(db);
+      if (!tableColumns(db, 'clientes').has('archivado')) {
+        db.exec('ALTER TABLE clientes ADD COLUMN archivado INTEGER NOT NULL DEFAULT 0');
+      }
+      if (!tableColumns(db, 'clientes').has('version')) {
+        db.exec('ALTER TABLE clientes ADD COLUMN version INTEGER NOT NULL DEFAULT 1');
+      }
+      // Every edit, including automatic checkout and company changes, invalidates old confirmations.
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS version_cliente AFTER UPDATE ON clientes
+        WHEN NEW.version = OLD.version
+        BEGIN
+          UPDATE clientes SET version = OLD.version + 1 WHERE id = OLD.id;
+        END;
+      `);
       if (!tableColumns(db, 'habitaciones').has('limpieza_pendiente_id')) {
         db.exec('ALTER TABLE habitaciones ADD COLUMN limpieza_pendiente_id TEXT');
       }
@@ -166,6 +180,14 @@ function openDatabase(file = databasePath()) {
       }
       if (!db.prepare('SELECT 1 FROM habitaciones LIMIT 1').get()) {
         seedRooms(db, Array.from({ length: 20 }, (_, index) => index + 1));
+      }
+      if (!tableColumns(db, 'habitaciones').has('uso_interno')) {
+        db.exec(`
+          ALTER TABLE habitaciones ADD COLUMN uso_interno TEXT;
+          UPDATE habitaciones SET disponible = 0,
+            uso_interno = CASE numero WHEN 2 THEN 'Almacén' WHEN 4 THEN 'Sala de Termotanque' END
+          WHERE numero IN (2, 4);
+        `);
       }
     });
     return db;

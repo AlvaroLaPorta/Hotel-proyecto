@@ -7,31 +7,34 @@ import { formatDate } from '../../utils/dates';
 import { roomNumber } from '../habitaciones/roomStatus';
 import styles from './Inicio.module.css';
 
-export default function DepartureDialog({ departure, mode, onClose, onSaved, onRefresh }) {
+export default function DepartureDialog({ departure, mode, onClose, onFinished, onRefresh }) {
   const action = useAction();
   const [newEnd, setNewEnd] = useState('');
   const [overlap, setOverlap] = useState(null);
   const room = roomNumber({ numero: departure.habitacion_numero });
-  const { id, nombre, apellido, entrada, fecha, habitacion_id } = departure;
+  const { id, nombre, apellido, entrada, fecha, habitacion_id, version } = departure;
   const guest = { id, nombre, apellido, hospedaje_desde: entrada, hospedaje_hasta: fecha };
   const review = <StayReview roomNumber={room} guests={[guest]} />;
   const name = `${nombre} ${apellido}`.trim();
 
-  async function checkout() {
-    const result = await action.run(() => api.checkOutGuest(id, habitacion_id, fecha));
-    if (result) onSaved(`Salida de ${name} registrada.`);
+  function handleError(error) {
+    if (error.status === 409) onFinished({ error: error.message });
     else onRefresh();
+  }
+
+  async function checkout() {
+    const result = await action.run(() => api.checkOutGuest(id, habitacion_id, fecha, version), handleError);
+    if (result) onFinished({ message: `Salida de ${name} registrada.` });
   }
 
   async function extend(confirmation) {
     const result = await action.run(() => api.extendStay(id, {
-      habitacion_id, hasta_actual: fecha, hasta: newEnd, confirmacion_cruces: confirmation,
-    }));
+      habitacion_id, version, hasta_actual: fecha, hasta: newEnd, confirmacion_cruces: confirmation,
+    }), handleError);
     if (result?.cliente) {
-      onSaved(`Salida de ${name} ampliada al ${formatDate(result.cliente.hospedaje_hasta)}.`);
+      onFinished({ message: `Salida de ${name} ampliada al ${formatDate(result.cliente.hospedaje_hasta)}.` });
     } else {
       setOverlap(result);
-      if (!result) onRefresh();
     }
   }
 

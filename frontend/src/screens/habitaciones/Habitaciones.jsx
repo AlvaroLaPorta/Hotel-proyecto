@@ -18,7 +18,7 @@ export default function Habitaciones() {
   const [perspective, setPerspective] = useState(() => window.matchMedia('(min-width: 48em)').matches);
   const [selectedId, setSelectedId] = useState(null);
   const [highlightedStatus, setHighlightedStatus] = useState(location.state?.highlightedStatus ?? null);
-  const [showReset, setShowReset] = useState(false);
+  const [resetSnapshot, setResetSnapshot] = useState(null);
   const [notice, setNotice] = useState('');
   const plan = useRef(null);
   const detailsHeading = useRef(null);
@@ -31,10 +31,20 @@ export default function Habitaciones() {
     reload();
   }
 
+  function confirmReset() {
+    const occupied = rooms.filter((room) => room.clientes_activos.length);
+    reset.clearError();
+    setNotice('');
+    setResetSnapshot({ guests: occupied.flatMap((room) => room.clientes_activos), count: occupied.length });
+  }
+
   async function resetRooms() {
-    if (await reset.run(api.checkOutAll)) {
-      setShowReset(false);
+    if (await reset.run(() => api.checkOutAll(resetSnapshot.guests))) {
+      setResetSnapshot(null);
       refreshed('Check-out masivo realizado.');
+    } else {
+      setResetSnapshot(null);
+      reload();
     }
   }
 
@@ -55,9 +65,10 @@ export default function Habitaciones() {
   return (
     <div className={styles.roomPage}>
       <PageHeading title="Habitaciones">
-        <Button variant="danger" onClick={() => { reset.clearError(); setShowReset(true); }} disabled={!rooms.length}>Cierre masivo</Button>
+        <Button variant="danger" onClick={confirmReset} disabled={!rooms.some((room) => room.clientes_activos.length)}>Cierre masivo</Button>
       </PageHeading>
       {error && <div className={styles.notice}><Feedback error={error} /><Button onClick={reload}>Reintentar</Button></div>}
+      {!resetSnapshot && <Feedback error={reset.error} />}
       {notice && <div className={styles.notice}><Feedback>{notice}</Feedback></div>}
       <div className={styles.toolbar}>
         <div className={styles.mapNavigation}>
@@ -105,10 +116,10 @@ export default function Habitaciones() {
           </section>
         </div>
       )}
-      {showReset && (
-        <Modal title="Cierre masivo de habitaciones" onClose={() => setShowReset(false)} busy={reset.busy}>
-          <Confirmation label="Confirmar cierre masivo" onCancel={() => setShowReset(false)} onConfirm={resetRooms} busy={reset.busy}>
-            Se hará el check-out de todos los huéspedes de los dos pisos y se registrarán sus estadías.
+      {resetSnapshot && (
+        <Modal title="Cierre masivo de habitaciones" onClose={() => setResetSnapshot(null)} busy={reset.busy}>
+          <Confirmation label="Confirmar cierre masivo" onCancel={() => setResetSnapshot(null)} onConfirm={resetRooms} busy={reset.busy}>
+            Se registrará la salida de todos los huéspedes de los dos pisos. Personas: {resetSnapshot.guests.length}. Habitaciones: {resetSnapshot.count}.
           </Confirmation>
           <Feedback error={reset.error} />
         </Modal>

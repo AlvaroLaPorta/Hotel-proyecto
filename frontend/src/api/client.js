@@ -8,12 +8,18 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error || (response.status === 404
+    const error = new Error(data?.error || (response.status === 404
       ? 'El registro no existe.'
       : `El servidor respondió con un error (${response.status}).`));
+    error.status = response.status;
+    throw error;
   }
   if (data === null) throw new Error('El servidor devolvió una respuesta inesperada.');
   return data;
+}
+
+function occupancy(guests) {
+  return { huespedes: guests.map(({ id, habitacion_id, version }) => ({ id, habitacion_id, version })) };
 }
 
 export const api = {
@@ -21,25 +27,25 @@ export const api = {
     method: id ? 'PUT' : 'POST', body: { nombre },
   }),
   findGuest: (dni, signal) => request(`/clientes/buscar-dni/${encodeURIComponent(dni)}`, { signal }),
-  searchGuestsByDni: (dni, signal) => request(`/clientes?${new URLSearchParams({ dni, per_page: 6 })}`, { signal }),
+  searchGuestsByDni: (dni, signal) => request(`/clientes?${new URLSearchParams({ dni, per_page: 6, incluir_archivados: 1 })}`, { signal }),
   saveGuest: (id, body) => request(id ? `/clientes/${id}` : '/clientes?solo_nuevo=1', {
     method: id ? 'PUT' : 'POST', body,
   }),
-  deleteGuest: (id) => request(`/clientes/${id}`, { method: 'DELETE' }),
+  archiveGuest: ({ id, version }) => request(`/clientes/${id}`, { method: 'DELETE', body: { version } }),
   saveRoom: (id, body) => request(`/habitaciones/${id}`, { method: 'PUT', body }),
   completeCleaning: (id, cleaningId) => request(`/habitaciones/${id}/limpieza`, {
     method: 'PUT', body: { limpieza_pendiente_id: cleaningId },
   }),
   checkIn: (id, body) => request('/checkin', { method: 'POST', body: { ...body, habitacion_id: id } }),
   checkInGroup: (body) => request('/checkin-grupal', { method: 'POST', body }),
-  checkOutGuest: (id, roomId, expectedEnd) => request(`/checkout-guest/${id}`, {
-    method: 'POST', body: roomId === undefined ? undefined : { habitacion_id: roomId, hasta_actual: expectedEnd },
+  checkOutGuest: (id, roomId, expectedEnd, version) => request(`/checkout-guest/${id}`, {
+    method: 'POST', body: { habitacion_id: roomId, version, hasta_actual: expectedEnd },
   }),
   extendStay: (id, body) => request(`/estadias/${id}/ampliar`, { method: 'POST', body }),
-  checkOutRoom: (id, guestIds) => request(`/checkout/${id}`, {
-    method: 'POST', body: guestIds === undefined ? undefined : { huespedes_ids: guestIds },
+  checkOutRoom: (id, guests) => request(`/checkout/${id}`, {
+    method: 'POST', body: occupancy(guests),
   }),
-  checkOutAll: () => request('/reset-all', { method: 'POST' }),
+  checkOutAll: (guests) => request('/reset-all', { method: 'POST', body: occupancy(guests) }),
   saveContractPeriod: (id, body) => request(id ? `/calendario-contratos/${id}` : '/calendario-contratos', {
     method: id ? 'PUT' : 'POST', body,
   }),

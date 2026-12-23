@@ -32,7 +32,11 @@ Express sirve la entrada compilada de React en las rutas de la aplicación. Los 
 
 Las habitaciones 2 y 4 corresponden a Almacén y Sala de Termotanque. El cupo, el mantenimiento y la limpieza se validan al asignar una habitación. La estadía sigue activa durante la fecha local «Hasta». Si recepción no registra la salida ni amplía la estadía, el cierre automático se ejecuta en la primera consulta a partir del día siguiente. Cuando sale el último huésped, la habitación queda pendiente de limpieza. Desde la ficha del plano, **Marcar limpieza completada** permite volver a asignarla si está fuera de mantenimiento. El plano se refresca cada minuto mientras está abierto.
 
-Volver a hacer check-in del mismo huésped en la misma habitación actualiza la estadía activa. Un traslado registra la estadía anterior y recalcula la disponibilidad de ambas habitaciones. La disponibilidad se calcula según los huéspedes activos y el mantenimiento. El historial conserva las fechas planificadas y guarda la fecha y hora efectivas de cada nuevo cierre de estadía.
+La entrada no puede ser futura ni la salida anterior a hoy. El ingreso grupal requiere ambas fechas y una habitación libre; el plano permite sumar huéspedes con cupo y dejar la salida sin fecha. Volver a hacer check-in en la misma habitación actualiza la estadía activa. Para trasladar a alguien, buscá su DNI en el destino y revisá el origen, el titular y las fechas. El nuevo tramo empieza hoy y conserva el ingreso. El historial distingue traslados, salidas manuales y cierres automáticos. La hora de un cierre automático indica cuándo se procesó, no cuándo se retiró el huésped. Los cierres antiguos sin motivo conocido no se clasifican como salidas.
+
+Cada ficha tiene una versión. Si cambia desde que se abrió una confirmación, la API rechaza la operación con 409. En el cierre por habitación y el masivo se verifica el conjunto completo de huéspedes, habitaciones y versiones antes de escribir. Actualizá juntos la API y el frontend: los clientes anteriores no envían esos datos.
+
+En Clientes, **Archivar cliente** oculta la ficha sin borrar su historial. Requiere registrar la salida primero. Usá **Ver archivados** para consultar o restaurar una ficha. Un nuevo ingreso por DNI recupera la misma ficha.
 
 La búsqueda por DNI acepta puntos y espacios y conserva los ceros iniciales. Si varios clientes tienen el mismo DNI normalizado, la búsqueda informa el conflicto para que recepción pueda revisar los registros.
 
@@ -81,7 +85,9 @@ En PowerShell, conservá la ruta temporal en `HOTEL_DB_PATH` y ejecutá `npm.cmd
 
 `HOTEL_DB_PATH` permite seleccionar un archivo de prueba. Si una base compatible tiene un solo piso, `npm run seed` completa el segundo.
 
-Desde Configuración podés crear una copia completa de SQLite. La aplicación muestra la ruta de la copia en `RESPALDOS`, junto a la base en uso.
+Desde Configuración podés crear una copia completa de SQLite en `RESPALDOS`, junto a la base en uso. Crear o descargar una copia no dispara vencimientos. Usá **Guardar copia como…** (si está disponible) o **Descargar copia** y guardala en otra unidad segura: contiene datos personales.
+
+Antes de actualizar, conservá una copia. Al abrir una base compatible se agregan la versión y el estado de archivo de cada cliente, y se identifican los espacios internos por su número inicial (2 y 4) una sola vez. Renumerarlos después no altera su uso. Para ensayar una recuperación, copiá el respaldo a una carpeta vacía, apuntá `HOTEL_DB_PATH` a ese duplicado y ejecutá la aplicación desde el proyecto. Verificá ocupación e historial antes de sustituir una base. No sobrescribas una base abierta ni mezcles archivos auxiliares de distintas copias.
 
 Electron conserva el perfil correspondiente al nombre Hotel Karim y al origen `http://127.0.0.1:5000`. El tamaño de texto elegido en Configuración se aplica a toda la aplicación y se guarda en ese perfil. [Rutas de perfil de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
 

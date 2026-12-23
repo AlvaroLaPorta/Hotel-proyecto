@@ -26,6 +26,8 @@ function serializeTimestamp(value) {
 function serializeGuest(row) {
   return {
     id: row.id,
+    version: row.version,
+    archivado: Boolean(row.archivado),
     dni: row.dni || '',
     nombre: row.nombre,
     apellido: row.apellido,
@@ -50,6 +52,8 @@ function serializeStay(row) {
     desde: row.desde || '',
     hasta: row.hasta || '',
     salida_real: serializeTimestamp(row.salida_real),
+    motivo: row.traslado ? 'traslado' : row.cierre_automatico ? 'vencimiento'
+      : row.traslado === 0 && row.cierre_automatico === 0 ? 'salida' : null,
     ingreso: serializeBooking(row),
     created_at: serializeTimestamp(row.created_at),
   };
@@ -69,6 +73,8 @@ function serializeRoom(db, room) {
     piso: room.piso,
     tipo: room.tipo,
     capacidad: room.capacidad,
+    asignable: !special,
+    uso_interno: room.uso_interno,
     disponible: !room.en_mantenimiento && !room.limpieza_pendiente_id && !special && active.length === 0,
     en_mantenimiento: room.en_mantenimiento === null ? null : Boolean(room.en_mantenimiento),
     bloqueo_mantenimiento: !room.en_mantenimiento && !special ? maintenanceBlock(db, room.id, active.length > 0) : null,

@@ -16,11 +16,11 @@ const additionalFields = [
 ];
 const allFields = [['dni', 'DNI'], ['nombre', 'Nombre o apellido'], ...additionalFields];
 
-function ClientEditor({ guest, initialDni, onClose, onSaved, onOpenGuest }) {
+function ClientEditor({ guest, initialDni, onClose, onSaved, onOpenGuest, onConflict }) {
   const action = useAction();
 
   async function save(values) {
-    const client = await action.run(() => api.saveGuest(guest?.id, values));
+    const client = await action.run(() => api.saveGuest(guest?.id, values), onConflict);
     if (client) onSaved(guest ? 'Cliente actualizado.' : 'Cliente guardado.', guest ? null : client);
   }
 
@@ -51,7 +51,9 @@ export default function Clientes() {
     ? { type: 'edit', initialDni: location.state.nuevoDni }
     : null);
   const [notice, setNotice] = useState('');
+  const [archived, setArchived] = useState(false);
   const query = new URLSearchParams({ ...filters, page });
+  if (archived) query.set('archivados', '1');
   if (preferExactDni) {
     query.delete('dni');
     query.set('dni_exacto', filters.dni);
@@ -122,7 +124,7 @@ export default function Clientes() {
     setModal(newGuest ? { type: 'assign', guest: newGuest } : null);
     setNotice(message);
     resource.reload();
-    modal.onSaved?.();
+    modal.reload?.();
   }
 
   function assignRoom(guest) {
@@ -135,11 +137,20 @@ export default function Clientes() {
     setSelectedGuest(guest);
   }
 
-  async function removeClient() {
-    if (await action.run(() => api.deleteGuest(modal.guest.id))) {
+  function refreshConflict(error) {
+    if (error.status !== 409 || !modal.guest) return;
+    modal.reload?.();
+    resource.reload();
+  }
+
+  async function changeArchive() {
+    const { guest } = modal;
+    if (await action.run(() => guest.archivado
+      ? api.saveGuest(guest.id, { version: guest.version, archivado: false })
+      : api.archiveGuest(guest), refreshConflict)) {
       returnToList.current = { button: null };
       setSelectedGuest(null);
-      saved('Cliente eliminado.');
+      saved(guest.archivado ? 'Cliente restaurado.' : 'Cliente archivado.');
     }
   }
 
@@ -152,7 +163,12 @@ export default function Clientes() {
     <>
       <div className={styles.clientsScreen} hidden={Boolean(selectedGuest)}>
         <PageHeading title="Clientes">
-          <Button ref={newClientButton} variant="primary" onClick={() => setModal({ type: 'edit' })}>Nuevo cliente</Button>
+          <Actions>
+            <Button aria-pressed={archived} onClick={() => { setArchived(!archived); setPage(1); setNotice(''); }}>
+              {archived ? 'Volver al listado' : 'Ver archivados'}
+            </Button>
+            <Button ref={newClientButton} variant="primary" onClick={() => setModal({ type: 'edit' })}>Nuevo cliente</Button>
+          </Actions>
         </PageHeading>
         <form ref={searchForm} className={styles.filters} role="search" aria-label="Buscar clientes" onInput={scheduleSearch} onSubmit={(event) => {
           event.preventDefault();
@@ -202,13 +218,13 @@ export default function Clientes() {
         </form>
         {notice && <Feedback>{notice}</Feedback>}
         <section className={styles.results} aria-labelledby="client-results-heading">
-          <h2 id="client-results-heading">{hasFilters ? 'Resultados de búsqueda' : 'Listado de clientes'}</h2>
+          <h2 id="client-results-heading">{archived ? 'Clientes archivados' : hasFilters ? 'Resultados de búsqueda' : 'Listado de clientes'}</h2>
           {(resource.loading || tryPartial) && <Feedback>Cargando clientes…</Feedback>}
           {resource.error && <Actions><Feedback error={resource.error} /><Button onClick={resource.reload}>Reintentar</Button></Actions>}
           {resource.data && total === 0 && !tryPartial && (
             <div className={styles.emptyResults}>
-              <h2>{hasFilters ? 'No hay clientes que coincidan' : 'Todavía no hay clientes registrados'}</h2>
-              {unmatchedDni ? (
+              <h2>{archived ? 'No hay fichas archivadas que coincidan' : hasFilters ? 'No hay clientes que coincidan' : 'Todavía no hay clientes registrados'}</h2>
+              {unmatchedDni && !archived ? (
                 <>
                   <p>Agregá más dígitos o revisá el número completo antes de registrarlo.</p>
                   <Button onClick={() => setModal({ type: 'edit', initialDni: unmatchedDni })}>Registrar este DNI</Button>
@@ -265,8 +281,8 @@ export default function Clientes() {
           guest={selectedGuest}
           notice={notice}
           onBack={() => setSelectedGuest(null)}
-          onEdit={(guest, reload) => setModal({ type: 'edit', guest, onSaved: reload })}
-          onDelete={(guest) => { action.clearError(); setModal({ type: 'delete', guest }); }}
+          onEdit={(guest, reload) => setModal({ type: 'edit', guest, reload })}
+          onArchive={(guest, reload) => { action.clearError(); setModal({ type: 'archive', guest, reload }); }}
           onAssign={assignRoom}
         />
       )}
@@ -276,6 +292,7 @@ export default function Clientes() {
           initialDni={modal.initialDni}
           onClose={close}
           onSaved={saved}
+          onConflict={refreshConflict}
           onOpenGuest={(guest) => { close(); openGuest(guest, newClientButton.current); }}
         />
       )}
@@ -288,10 +305,10 @@ export default function Clientes() {
           </Actions>
         </Modal>
       )}
-      {modal?.type === 'delete' && (
-        <Modal title="Eliminar cliente" onClose={close} busy={action.busy}>
-          <Confirmation label="Eliminar cliente" onCancel={close} onConfirm={removeClient} busy={action.busy}>
-            ¿Eliminar a {modal.guest.nombre} {modal.guest.apellido} y su historial de la base de datos?
+      {modal?.type === 'archive' && (
+        <Modal title={modal.guest.archivado ? 'Restaurar cliente' : 'Archivar cliente'} onClose={close} busy={action.busy}>
+          <Confirmation label={modal.guest.archivado ? 'Restaurar cliente' : 'Archivar cliente'} onCancel={close} onConfirm={changeArchive} busy={action.busy}>
+            ¿{modal.guest.archivado ? 'Restaurar' : 'Archivar'} la ficha de {modal.guest.nombre} {modal.guest.apellido}? Se conservará el historial.
           </Confirmation>
           <Feedback error={action.error} />
         </Modal>

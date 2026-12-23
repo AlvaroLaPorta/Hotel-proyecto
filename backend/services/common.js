@@ -54,4 +54,10 @@ function utcTimestamp() {
   return new Date().toISOString().replace('T', ' ').replace('Z', '000');
 }
 
-module.exports = { ApiError, cleanText, getOrMissing, integer, localDate, normalizeDni, normalizeSearch, parseDate, utcTimestamp, validateDates };
+function verifyVersion(guest, version) {
+  if (version !== guest.version) {
+    throw new ApiError('La ficha o la estadía cambió. Actualizá los datos y volvé a confirmar.', 409);
+  }
+}
+
+module.exports = { ApiError, cleanText, getOrMissing, integer, localDate, normalizeDni, normalizeSearch, parseDate, utcTimestamp, validateDates, verifyVersion };

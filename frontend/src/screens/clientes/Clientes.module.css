@@ -216,7 +216,9 @@
 .factGrid dt { color: var(--muted); font-size: .875rem; }
 .factGrid dd { margin: .12rem 0 0; font-weight: 600; }
 .historyHeading { margin-bottom: .75rem; }
-.historyTable td { white-space: nowrap; }
+.tableFrame .historyTable { table-layout: auto; }
+.historyTable td:not(:last-child), .historyTable thead th { white-space: nowrap; }
+.historyTable td:last-child { min-width: 8rem; }
 
 @media (prefers-reduced-motion: no-preference) {
   .filterSummary button[aria-expanded]::after { transition: transform 150ms ease-out; }
@@ -236,15 +238,11 @@
   .clientTable thead th:nth-child(2) { width: 32%; }
   .clientTable .occupied { padding-inline: .24rem; }
   .clientTable .occupied, .clientTable td:last-child { font-size: .875rem; white-space: nowrap; }
-  .tableFrame .historyTable { min-width: 23rem; }
 }
 
 @media (max-width: 25rem) {
   .primaryFilters { grid-template-columns: 1fr; }
-  .tableFrame .historyTable { min-width: 19.5rem; }
   .historyTable th, .historyTable td { padding-inline: .25rem; }
   .historyTable thead th { font-size: .82rem; white-space: nowrap; }
   .historyTable td { font-size: .85rem; }
-  .historyTable thead th:first-child { width: 24%; }
-  .historyTable thead th:nth-child(2), .historyTable thead th:nth-child(3) { width: 28%; }
 }

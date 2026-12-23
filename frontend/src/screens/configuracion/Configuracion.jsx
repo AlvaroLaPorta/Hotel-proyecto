@@ -5,13 +5,41 @@ import { useAction } from '../../hooks/useAction';
 import styles from './Configuracion.module.css';
 
 export default function Configuracion({ fontSize, onFontSizeChange }) {
-  const [backupPath, setBackupPath] = useState('');
+  const [copy, setCopy] = useState(null);
+  const [exported, setExported] = useState('');
   const backup = useAction();
+  const exporting = useAction();
 
   async function createBackup() {
-    setBackupPath('');
+    setCopy(null);
+    setExported('');
+    exporting.clearError();
     const result = await backup.run(api.createBackup);
-    if (result) setBackupPath(result.ruta);
+    if (result) setCopy(result);
+  }
+
+  async function exportBackup() {
+    setExported('');
+    await exporting.run(async () => {
+      let destination;
+      try {
+        destination = await window.showSaveFilePicker({
+          suggestedName: copy.descarga.split('/').at(-1),
+          types: [{ description: 'Copia de SQLite', accept: { 'application/octet-stream': ['.db'] } }],
+        });
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        throw new Error('No se pudo abrir el selector. Usá «Descargar copia».');
+      }
+      const response = await fetch(copy.descarga).catch(() => null);
+      if (!response?.ok) throw new Error('No se pudo leer la copia. Creá una nueva e intentá otra vez.');
+      try {
+        await response.body.pipeTo(await destination.createWritable());
+      } catch {
+        throw new Error('No se pudo guardar la copia. Revisá el espacio y los permisos de la unidad.');
+      }
+      setExported(destination.name);
+    });
   }
 
   return (
@@ -31,12 +59,24 @@ export default function Configuracion({ fontSize, onFontSizeChange }) {
         <h2 id="backup-heading">Copia de seguridad</h2>
         <p>La copia se guarda en la carpeta RESPALDOS junto a la base de datos.</p>
         <Actions>
-          <Button variant="primary" onClick={createBackup} disabled={backup.busy}>
+          <Button variant="primary" onClick={createBackup} disabled={backup.busy || exporting.busy}>
             {backup.busy ? 'Creando copia…' : 'Crear copia de seguridad'}
           </Button>
         </Actions>
-        <Feedback error={backup.error} />
-        {backupPath && <Feedback>Copia creada en: <strong>{backupPath}</strong></Feedback>}
+        <Feedback error={backup.error || exporting.error} />
+        {copy && <>
+          <Feedback>Copia creada en: <strong>{copy.ruta}</strong></Feedback>
+          <p>Guardá esta copia en otra unidad segura. Contiene datos personales de huéspedes.</p>
+          <Actions>
+            {window.showSaveFilePicker && (
+              <Button onClick={exportBackup} disabled={exporting.busy}>
+                {exporting.busy ? 'Exportando…' : 'Guardar copia como…'}
+              </Button>
+            )}
+            <a href={copy.descarga} download>Descargar copia</a>
+          </Actions>
+          {exported && <Feedback>Copia exportada: <strong>{exported}</strong></Feedback>}
+        </>}
       </section>
     </div>
   );

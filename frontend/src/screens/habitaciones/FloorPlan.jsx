@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { roomName, roomNumber, roomStatus, specialRooms, statusLabels } from './roomStatus';
+import { roomName, roomNumber, roomStatus, statusLabels } from './roomStatus';
 import styles from './Habitaciones.module.css';
 
 const roomsPerRow = 5;
@@ -11,7 +11,7 @@ export function Status({ status }) {
 
 function RoomCard({ room, perspective, selected, highlightedStatus, onSelect }) {
   const status = roomStatus(room);
-  const detail = specialRooms[room.numero] || `${room.cantidad_huespedes}/${room.capacidad} huéspedes`;
+  const detail = room.uso_interno || `${room.cantidad_huespedes}/${room.capacidad} huéspedes`;
   return (
     <button
       type="button"

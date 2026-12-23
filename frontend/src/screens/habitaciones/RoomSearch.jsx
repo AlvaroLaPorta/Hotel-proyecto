@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button } from '../../components/UI';
-import { roomName, roomNumber, specialRooms } from './roomStatus';
+import { roomName, roomNumber } from './roomStatus';
 import styles from './Habitaciones.module.css';
 
 function normalize(value) {
@@ -15,7 +15,7 @@ export default function RoomSearch({ rooms, onSelect }) {
   const isNumber = /^-?\d+$/.test(term);
   const matches = term ? rooms.filter((room) => {
     if (isNumber) return room.numero === Number(term) || roomNumber(room).startsWith(term) || String(room.numero).startsWith(term);
-    return normalize(`${roomName(room)} ${specialRooms[room.numero] ?? ''}`).includes(term);
+    return normalize(`${roomName(room)} ${room.uso_interno ?? ''}`).includes(term);
   }) : [];
 
   function openRoom(room) {
@@ -50,7 +50,7 @@ export default function RoomSearch({ rooms, onSelect }) {
                 <li key={room.id}>
                   <button type="button" onClick={() => openRoom(room)}>
                     <strong>{roomName(room)}</strong>
-                    <span>Piso {room.piso}{specialRooms[room.numero] && ` · ${specialRooms[room.numero]}`}</span>
+                    <span>Piso {room.piso}{room.uso_interno && ` · ${room.uso_interno}`}</span>
                   </button>
                 </li>
               ))}

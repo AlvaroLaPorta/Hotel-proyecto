@@ -14,9 +14,12 @@ function reservedCompanies(periods) {
   return [...new Set(periods.map(({ empresa }) => empresa))].join(', ');
 }
 
-function Companion({ index, number, companies, onCompanyChange }) {
+function Companion({ index, number, companies, onChange }) {
   const [dni, setDni] = useState('');
   const [exactDni, setExactDni] = useState(null);
+  const [name, setName] = useState('');
+  const [surname, setSurname] = useState('');
+  const [reviewed, setReviewed] = useState(false);
   const [newCompanyId, setNewCompanyId] = useState(null);
   const input = useRef(null);
   const lookup = useDniLookup(dni, exactDni);
@@ -24,19 +27,19 @@ function Companion({ index, number, companies, onCompanyChange }) {
   const hasMatches = Boolean(lookup.result?.matches?.length);
   const lookupError = lookup.result?.error;
   const companyId = guest ? guest.empresa_id ?? null : newCompanyId;
+  const mismatch = guest && [[name, guest.nombre], [surname, guest.apellido]].some(([entered, saved]) =>
+    entered.trim() && entered.trim().localeCompare(saved, 'es-AR', { sensitivity: 'accent' }) !== 0);
+  const blocked = Boolean(lookup.pending || lookupError || hasMatches || (mismatch && !reviewed)
+    || (guest?.activo && guest.habitacion_id));
 
   useEffect(() => {
-    onCompanyChange(index, companyId);
-    return () => onCompanyChange(index, undefined);
-  }, [companyId, index, onCompanyChange]);
-
-  useEffect(() => {
-    input.current.setCustomValidity(lookup.pending || lookupError || hasMatches
-      ? 'Elegí un DNI de la lista o completá la búsqueda antes de confirmar.' : '');
-  }, [lookup.pending, lookupError, hasMatches]);
+    onChange(index, { companyId, blocked, guest });
+    return () => onChange(index, undefined);
+  }, [companyId, blocked, guest, index, onChange]);
 
   function pick(value) {
     const exact = normalizeDni(value);
+    setReviewed(false);
     setExactDni(exact);
     setDni(exact);
     input.current.focus();
@@ -47,6 +50,7 @@ function Companion({ index, number, companies, onCompanyChange }) {
       <legend>Huésped {number}</legend>
       <Field label="DNI (opcional)">
         <input ref={input} name={`dni-${index}`} value={dni} onChange={(event) => {
+          setReviewed(false);
           setExactDni(null);
           setDni(event.target.value);
         }} inputMode="numeric" maxLength={20} autoComplete="off" />
@@ -54,16 +58,24 @@ function Companion({ index, number, companies, onCompanyChange }) {
       {lookup.pending && <Feedback>Buscando DNI…</Feedback>}
       {lookupError && <Actions><Feedback error={lookupError} /><Button onClick={lookup.retry}>Reintentar</Button></Actions>}
       <DniMatches result={lookup.result} onPick={pick} onUseDni={() => pick(dni)} />
-      {guest ? (
+      {guest && (
         <p className={styles.found}>
           <strong>{guest.nombre} {guest.apellido}</strong>
           <span>{guest.empresa || 'Sin empresa'}</span>
+          {guest.archivado && <span>Ficha archivada. Se reactivará al registrar el ingreso.</span>}
           {guest.activo && guest.habitacion_id && <span>Estadía activa en habitación {guest.habitacion_numero}</span>}
         </p>
-      ) : !hasMatches && (
+      )}
+      {mismatch && (
+        <label className={styles.check}>
+          <input type="checkbox" required checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
+          Escribiste {[name.trim(), surname.trim()].filter(Boolean).join(' ')}. Confirmo que el DNI corresponde a {guest.nombre} {guest.apellido}.
+        </label>
+      )}
+      {!guest && !hasMatches && (
         <div className={styles.fields}>
-          <Field label="Nombre"><input name={`nombre-${index}`} required maxLength={100} /></Field>
-          <Field label="Apellido"><input name={`apellido-${index}`} required maxLength={100} /></Field>
+          <Field label="Nombre"><input name={`nombre-${index}`} required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></Field>
+          <Field label="Apellido"><input name={`apellido-${index}`} required maxLength={100} value={surname} onChange={(event) => setSurname(event.target.value)} /></Field>
           {companies.length > 0 && (
             <Field label="Empresa">
               <select name={`empresa-${index}`} value={newCompanyId ?? ''} onChange={(event) => {
@@ -88,9 +100,9 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
   const [people, setPeople] = useState('1');
   const [roomId, setRoomId] = useState('');
   const [departure, setDeparture] = useState('');
-  const [companionCompanies, setCompanionCompanies] = useState({});
-  const onCompanyChange = useCallback((index, id) => {
-    setCompanionCompanies((previous) => previous[index] === id ? previous : { ...previous, [index]: id });
+  const [companionData, setCompanionData] = useState({});
+  const onCompanionChange = useCallback((index, value) => {
+    setCompanionData((previous) => ({ ...previous, [index]: value }));
   }, []);
   const dniInput = useRef(null);
   const lookup = useDniLookup(picked ? '' : dni, exactDni);
@@ -109,8 +121,9 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
     timeoutMs: 10_000, validate: Array.isArray,
   });
   const companies = useResource('/empresas', { timeoutMs: 10_000, validate: Array.isArray });
-  const companiesOfGuests = Array.from({ length: companions }, (_, index) => companionCompanies[index])
-    .filter((id) => id !== undefined);
+  const guests = Array.from({ length: companions }, (_, index) => companionData[index]);
+  const companionsReady = guests.every((entry) => entry && !entry.blocked);
+  const companiesOfGuests = guests.filter(Boolean).map(({ companyId }) => companyId);
   if (holder && holderStays) companiesOfGuests.push(holder.empresa_id ?? null);
   const periodsByRoom = new Map();
   for (const period of contracts.data ?? []) {
@@ -131,6 +144,7 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
   const selectedRoom = eligibleRooms.find((room) => String(room.id) === roomId);
   const selectedConflict = blockedRooms.get(Number(roomId));
   const selectedPeriods = periodsByRoom.get(selectedRoom?.id);
+  const canSubmit = holder && selectedRoom && contracts.data && !contracts.error && !(holderStays && holderHasRoom) && companionsReady;
 
   function changeDni(value) {
     setDni(value);
@@ -153,19 +167,22 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
 
   async function submit(event) {
     event.preventDefault();
-    if (!holder || !selectedRoom || !contracts.data || contracts.error || (holderStays && holderHasRoom)) return;
+    if (!canSubmit) return;
     const form = new FormData(event.currentTarget);
     const result = await action.run(() => api.checkInGroup({
       titular_id: holder.id,
+      titular_version: holder.version,
       titular_se_hospeda: holderStays,
       habitacion_id: selectedRoom.id,
       hospedaje_desde: form.get('entrada'),
       hospedaje_hasta: form.get('salida'),
-      huespedes: Array.from({ length: companions }, (_, index) => ({
+      huespedes: guests.map(({ guest, companyId }, index) => ({
         dni: form.get(`dni-${index}`),
-        nombre: form.get(`nombre-${index}`),
-        apellido: form.get(`apellido-${index}`),
-        empresa_id: form.get(`empresa-${index}`) ? Number(form.get(`empresa-${index}`)) : null,
+        cliente_id: guest?.id ?? null,
+        version: guest?.version ?? null,
+        nombre: guest?.nombre ?? form.get(`nombre-${index}`),
+        apellido: guest?.apellido ?? form.get(`apellido-${index}`),
+        empresa_id: companyId,
       })),
     }));
     if (result) onSaved(result);
@@ -201,6 +218,7 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
                 <strong>{holder.nombre} {holder.apellido}</strong>
                 <p>{holderHasRoom ? `Ya se hospeda en la habitación ${holder.habitacion_numero}` : holder.dni ? `DNI ${holder.dni}` : 'Sin DNI registrado'}</p>
                 <p>{holder.empresa || 'Sin empresa'}</p>
+                {holder.archivado && <p>Ficha archivada. Se reactivará al registrar el ingreso.</p>}
               </div>
               <Button onClick={() => { changeDni(''); dniInput.current.focus(); }}>Cambiar titular</Button>
             </div>
@@ -221,7 +239,7 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
                   <input type="date" name="entrada" defaultValue={localDateISO(today)} max={localDateISO(today)} required />
                 </Field>
                 <Field label="Salida prevista">
-                  <input type="date" name="salida" value={departure} min={localDateISO(tomorrow)} required
+                  <input type="date" name="salida" value={departure} min={todayISO} required
                     onChange={(event) => setDeparture(event.target.value)} />
                 </Field>
               </div>
@@ -260,11 +278,11 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
               {holderStays && holderHasRoom && <Feedback error="Cerrá la estadía activa del titular antes de registrar otro ingreso." />}
               {Array.from({ length: companions }, (_, index) => (
                 <Companion key={index} index={index} number={index + 1 + Number(holderStays)} companies={companies.data ?? []}
-                  onCompanyChange={onCompanyChange} />
+                  onChange={onCompanionChange} />
               ))}
             </section>
             <Actions>
-              <Button type="submit" variant="primary" disabled={!selectedRoom || !contracts.data || Boolean(contracts.error) || Boolean(holderStays && holderHasRoom)}>
+              <Button type="submit" variant="primary" disabled={!canSubmit}>
                 {action.busy ? 'Registrando ingreso…' : 'Confirmar check-in'}
               </Button>
             </Actions>
