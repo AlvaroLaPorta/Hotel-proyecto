@@ -36,7 +36,8 @@ function selectedCompany(db, data, { optional = false } = {}) {
 
   // Accept names from existing API callers and resolve them through the same catalog.
   const name = typeof data.empresa === 'string' ? cleanText(data.empresa) : '';
-  if (name && (optional || name.length <= 120)) return importCompany(db, name);
+  if (name.length > 120) throw new ApiError('Ingresá un nombre de empresa de hasta 120 caracteres.');
+  if (name) return importCompany(db, name);
   if (optional && (data.empresa == null || typeof data.empresa === 'string')) return null;
   throw new ApiError('Elegí una empresa registrada.');
 }

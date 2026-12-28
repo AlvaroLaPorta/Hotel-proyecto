@@ -22,9 +22,9 @@ test('el ingreso espera la búsqueda del acompañante y exige revisar un nombre 
   await companion.getByLabel('Nombre').fill('Lucía');
   await companion.getByLabel('Apellido').fill('Paz');
   const confirm = page.getByRole('button', { name: 'Confirmar check-in' });
-  await expect(confirm).toBeEnabled();
+  await expect(confirm).toBeDisabled();
   const pending = page.waitForRequest('**/api/clientes?dni=99111002&*');
-  await companion.getByLabel('DNI (opcional)').fill(guest.dni);
+  await companion.getByLabel('DNI').fill(guest.dni);
   await pending;
   try {
     await expect(confirm).toBeDisabled();

@@ -1,6 +1,6 @@
 const { ApiError, localDate, parseDate } = require('./common');
 const { selectedCompany } = require('./empresas');
-const { isSpecialRoom, listRooms } = require('./habitaciones');
+const { activeGuests, isSpecialRoom, listRooms } = require('./habitaciones');
 
 function overlappingPeriods(db, roomId, start, end, exceptId = null) {
   return db.prepare(`
@@ -67,10 +67,27 @@ function savePeriod(db, id, data) {
   const rooms = listRooms(db).filter((room) => selectedIds.has(room.id) && !isSpecialRoom(room));
   if (rooms.length !== selectedIds.size) throw new ApiError('Revisá las habitaciones elegidas.');
 
+  const today = localDate();
   for (const room of rooms) {
+    const number = String(room.numero).padStart(2, '0');
+    if (end > today && room.en_mantenimiento) {
+      throw new ApiError(`La habitación ${number} está en mantenimiento. Quitala de mantenimiento antes de reservarla.`, 409);
+    }
     const [conflict] = overlappingPeriods(db, room.id, start, end, id);
     if (conflict) {
-      throw new ApiError(`La habitación ${String(room.numero).padStart(2, '0')} ya está comprometida con ${conflict.empresa} en esas fechas.`, 409);
+      throw new ApiError(`La habitación ${number} ya está comprometida con ${conflict.empresa} en esas fechas.`, 409);
+    }
+    if (end > today) {
+      const occupants = activeGuests(db, room.id);
+      const guestConflict = occupants.find((guest) => (guest.hospedaje_hasta === null || guest.hospedaje_hasta > start)
+        && guest.empresa_id !== company.id);
+      if (guestConflict) {
+        const currentCompany = guestConflict.empresa || 'sin empresa';
+        throw new ApiError(
+          `La habitación ${number} está ocupada por ${guestConflict.nombre} ${guestConflict.apellido} (${currentCompany}) en esas fechas.`,
+          409,
+        );
+      }
     }
   }
 
@@ -90,6 +107,7 @@ function savePeriod(db, id, data) {
 }
 
 function deletePeriod(db, id) {
+  db.prepare('DELETE FROM habitaciones_contrato WHERE periodo_id = ?').run(id);
   db.prepare('DELETE FROM periodos_contrato WHERE id = ?').run(id);
   return { ok: true };
 }

@@ -189,7 +189,16 @@ function openDatabase(file = databasePath()) {
           WHERE numero IN (2, 4);
         `);
       }
+      db.exec(`
+        DELETE FROM habitaciones_contrato
+        WHERE periodo_id NOT IN (SELECT id FROM periodos_contrato)
+           OR habitacion_id NOT IN (SELECT id FROM habitaciones);
+        UPDATE clientes SET hospedaje_desde = NULL WHERE hospedaje_desde = '';
+        UPDATE clientes SET hospedaje_hasta = NULL WHERE hospedaje_hasta = '';
+        UPDATE clientes SET activo = 0, ingreso_id = NULL WHERE activo = 1 AND habitacion_id IS NULL;
+      `);
     });
+    db.exec('PRAGMA foreign_keys = ON');
     return db;
   } catch (error) {
     db.close();

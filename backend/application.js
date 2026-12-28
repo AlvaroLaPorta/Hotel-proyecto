@@ -76,7 +76,7 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   api.get('/clientes', (req, res) => {
     const page = Math.max(1, integer(firstQuery(req, 'page')) ?? 1);
     const perPage = integer(firstQuery(req, 'per_page')) ?? 10;
-    if (perPage < 1) throw new ApiError('La cantidad por página debe ser al menos 1');
+    if (perPage < 1 || perPage > 200) throw new ApiError('La cantidad por página debe estar entre 1 y 200');
     const filters = Object.fromEntries(['nombre', 'empresa', 'empresa_id', 'telefono', 'dni', 'dni_exacto', 'archivados', 'incluir_archivados']
       .map((key) => [key, (firstQuery(req, key) ?? '').trim()]));
     res.json(clients.listGuests(db, filters, page, perPage));
@@ -107,7 +107,13 @@ function createApplication(db, { distPath = join(projectRoot, 'frontend', 'dist'
   api.get('/clientes/:id/historial', (req, res) => res.json(stays.history(db, routeId(req))));
 
   api.get('/habitaciones', (req, res) => {
-    res.json(rooms.listRooms(db, integer(firstQuery(req, 'piso'))).map((room) => serializeRoom(db, room)));
+    const rawFloor = firstQuery(req, 'piso');
+    let floor = null;
+    if (rawFloor !== undefined && rawFloor !== '') {
+      floor = integer(rawFloor);
+      if (floor !== 1 && floor !== 2) throw new ApiError('Elegí un piso válido (1 o 2).');
+    }
+    res.json(rooms.listRooms(db, floor).map((room) => serializeRoom(db, room)));
   });
   api.get('/habitaciones/disponibles', (_req, res) => res.json(rooms.availableRooms(db)));
   api.put('/habitaciones/:id', (req, res) => {

@@ -115,7 +115,7 @@ test('los ingresos y traslados a una habitación reservada requieren la empresa 
   assert.equal((await request(`/clientes/${outsider.id}`, 'PUT', { version: outsider.version, habitacion_id: reserved, ...endAfterContract })).status, 409);
   assert.equal((await request('/checkin', 'POST', { dni: outsider.dni, version: outsider.version, habitacion_id: ids.get(1), ...endAfterContract })).status, 201);
   assert.equal((await request('/checkin-grupal', 'POST', {
-    ...group, huespedes: [{ nombre: 'María', apellido: 'Prueba', empresa_id: ypf.id }],
+    ...group, huespedes: [{ dni: '99008013', nombre: 'María', apellido: 'Prueba', empresa_id: ypf.id }],
   })).status, 201);
   assert.equal((await room(3)).cantidad_huespedes, 2);
   assert.equal((await request(`/clientes/${holder.id}`, 'PUT', { version: (await room(3)).clientes_activos.find((item) => item.id === holder.id).version, empresa_id: otra.id })).status, 409);
@@ -684,4 +684,151 @@ test('el uso interno sigue a la habitación al renumerarla y no se asigna', asyn
   const regular = await request('/habitaciones/' + ids.get(1), 'PUT', { numero: 2 });
   assert.equal(regular.data.asignable, true);
   assert.equal(regular.data.disponible, true);
+});
+
+test('exige DNI obligatorio para alojar, normaliza mayúsculas/guiones e impide doble habitación por DNI duplicado', async (t) => {
+  const { request, ids, file, room } = await fixture(t);
+  const today = dateOffset(0);
+  const tomorrow = dateOffset(1);
+
+  // Sin DNI: se permite alta en directorio sin habitación, pero nunca alojar en una habitación
+  const noDni = await request('/clientes?solo_nuevo=1', 'POST', { nombre: 'Sin', apellido: 'Documento' });
+  assert.equal(noDni.status, 201);
+  assert.equal((await request('/checkin', 'POST', { nombre: 'Sin', apellido: 'Documento', habitacion_id: ids.get(1) })).status, 400);
+  assert.equal((await request(`/clientes/${noDni.data.id}`, 'PUT', { version: noDni.data.version, habitacion_id: ids.get(1) })).status, 400);
+  assert.equal((await request('/checkin-grupal', 'POST', {
+    titular_id: noDni.data.id, titular_version: noDni.data.version, titular_se_hospeda: true,
+    habitacion_id: ids.get(1), hospedaje_desde: today, hospedaje_hasta: tomorrow, huespedes: [],
+  })).status, 400);
+
+  // Normalización de guiones y mayúsculas (ej. pasaportes) evita duplicar la misma persona en dos habitaciones
+  const passportIn = await request('/checkin', 'POST', {
+    dni: 'ab-12345', nombre: 'Elena', apellido: 'Cruz', habitacion_id: ids.get(1),
+    hospedaje_desde: today, hospedaje_hasta: tomorrow,
+  });
+  assert.equal(passportIn.status, 201);
+  assert.equal(passportIn.data.clientes_activos[0].dni, 'AB12345');
+  assert.equal((await request('/clientes?solo_nuevo=1', 'POST', { dni: 'AB12345', nombre: 'Elena', apellido: 'Cruz' })).status, 409);
+  // Intentar ingresarla en otra habitación con diferente formato de DNI exige traslado (409), no crea otra ficha
+  assert.equal((await request('/checkin', 'POST', {
+    dni: 'Ab 123.45', nombre: 'Elena', apellido: 'Cruz', habitacion_id: ids.get(3),
+    hospedaje_desde: today, hospedaje_hasta: tomorrow,
+  })).status, 409);
+  assert.equal((await room(3)).cantidad_huespedes, 0);
+
+  // Acompañante sin DNI o duplicado por DNI (con distinto formato) es rechazado en checkin-grupal
+  const holder = (await request('/clientes?solo_nuevo=1', 'POST', clientData('99009501'))).data;
+  assert.equal((await request('/checkin-grupal', 'POST', {
+    titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: false,
+    habitacion_id: ids.get(5), hospedaje_desde: today, hospedaje_hasta: tomorrow,
+    huespedes: [{ nombre: 'Sin', apellido: 'Dni' }],
+  })).status, 400);
+  assert.equal((await request('/checkin-grupal', 'POST', {
+    titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: true,
+    habitacion_id: ids.get(5), hospedaje_desde: today, hospedaje_hasta: tomorrow,
+    huespedes: [{ dni: '99-009.501', nombre: 'Titular', apellido: 'Repetido' }],
+  })).status, 400);
+
+  // Base con DNI duplicado heredado: asignar la segunda ficha por PUT /clientes/:id no puede dejar a la misma persona en 2 habitaciones
+  const db = new DatabaseSync(file);
+  let dupFirstId;
+  let dupSecondId;
+  try {
+    dupFirstId = Number(db.prepare(
+      "INSERT INTO clientes (dni, nombre, apellido, activo, version, archivado, created_at) VALUES ('30.555.666', 'Juan', 'Uno', 0, 1, 0, '2026-01-01 00:00:00')",
+    ).run().lastInsertRowid);
+    dupSecondId = Number(db.prepare(
+      "INSERT INTO clientes (dni, nombre, apellido, activo, version, archivado, created_at) VALUES ('30555666', 'Juan', 'Dos', 0, 1, 0, '2026-01-01 00:00:00')",
+    ).run().lastInsertRowid);
+  } finally {
+    db.close();
+  }
+  assert.equal((await request(`/clientes/${dupFirstId}`, 'PUT', { version: 1, habitacion_id: ids.get(6) })).status, 200);
+  const secondRoomAttempt = await request(`/clientes/${dupSecondId}`, 'PUT', { version: 1, habitacion_id: ids.get(7) });
+  assert.equal(secondRoomAttempt.status, 409);
+  assert.match(secondRoomAttempt.data.error, /mismo DNI/);
+  assert.equal((await room(7)).cantidad_huespedes, 0);
+
+  // No se puede borrar el DNI ni vaciar hospedaje_desde de un huésped activo
+  const activeGuest = (await room(1)).clientes_activos[0];
+  assert.equal((await request(`/clientes/${activeGuest.id}`, 'PUT', { version: activeGuest.version, dni: '' })).status, 400);
+  assert.equal((await request(`/clientes/${activeGuest.id}`, 'PUT', { version: activeGuest.version, hospedaje_desde: '' })).status, 400);
+});
+
+test('contratos bloquean habitaciones en mantenimiento u ocupadas por otra empresa y limpian huérfanos al borrarse', async (t) => {
+  const { request, ids, file, checkin } = await fixture(t);
+  const today = dateOffset(0);
+  const tomorrow = dateOffset(1);
+  const later = dateOffset(3);
+
+  // Mantenimiento bloquea contratos vigentes o futuros
+  await request(`/habitaciones/${ids.get(8)}`, 'PUT', { en_mantenimiento: true });
+  const maintConflict = await request('/calendario-contratos', 'POST', {
+    empresa: 'YPF', desde: tomorrow, hasta: later, habitaciones_ids: [ids.get(8)],
+  });
+  assert.equal(maintConflict.status, 409);
+  assert.match(maintConflict.data.error, /en mantenimiento/);
+  await request(`/habitaciones/${ids.get(8)}`, 'PUT', { en_mantenimiento: false });
+
+  // Ocupación activa de otra empresa bloquea contrato en noches solapadas, pero permite recambio el día de salida
+  await checkin(9, '99009601', { empresa: 'Empresa A', hospedaje_desde: today, hospedaje_hasta: dateOffset(2) });
+  const overlapConflict = await request('/calendario-contratos', 'POST', {
+    empresa: 'Empresa B', desde: tomorrow, hasta: later, habitaciones_ids: [ids.get(9)],
+  });
+  assert.equal(overlapConflict.status, 409);
+  assert.match(overlapConflict.data.error, /ocupada/);
+
+  const sameDayTurnover = await request('/calendario-contratos', 'POST', {
+    empresa: 'Empresa B', desde: dateOffset(2), hasta: dateOffset(4), habitaciones_ids: [ids.get(9)],
+  });
+  assert.equal(sameDayTurnover.status, 201);
+
+  // Al borrar un período, habitaciones_contrato no debe dejar filas huérfanas
+  assert.equal((await request(`/calendario-contratos/${sameDayTurnover.data.id}`, 'DELETE')).status, 200);
+  const db = new DatabaseSync(file);
+  try {
+    const orphans = db.prepare('SELECT COUNT(*) AS total FROM habitaciones_contrato WHERE periodo_id = ?').get(sameDayTurnover.data.id).total;
+    assert.equal(orphans, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('valida límites de habitaciones, espacios internos, empresas, consultas y vencimientos con fechas vacías', async (t) => {
+  const { request, ids, file, checkin, room } = await fixture(t);
+
+  // Espacios internos no admiten mantenimiento ni cambio de capacidad
+  assert.equal((await request(`/habitaciones/${ids.get(2)}`, 'PUT', { en_mantenimiento: true })).status, 400);
+  assert.equal((await request(`/habitaciones/${ids.get(2)}`, 'PUT', { capacidad: 4 })).status, 400);
+
+  // Números de habitación, capacidad y mantenimiento estrictos
+  assert.equal((await request(`/habitaciones/${ids.get(1)}`, 'PUT', { numero: 0 })).status, 400);
+  assert.equal((await request(`/habitaciones/${ids.get(1)}`, 'PUT', { numero: -3 })).status, 400);
+  assert.equal((await request(`/habitaciones/${ids.get(1)}`, 'PUT', { numero: 1.9 })).status, 400);
+  assert.equal((await request(`/habitaciones/${ids.get(1)}`, 'PUT', { capacidad: 25 })).status, 400);
+  assert.equal((await request(`/habitaciones/${ids.get(1)}`, 'PUT', { en_mantenimiento: null })).status, 400);
+
+  // Filtros inválidos y empresa excesivamente larga
+  assert.equal((await request('/habitaciones?piso=3')).status, 400);
+  assert.equal((await request('/habitaciones?piso=abc')).status, 400);
+  assert.equal((await request('/clientes?per_page=500')).status, 400);
+  assert.equal((await request('/clientes?solo_nuevo=1', 'POST', clientData('99009701', { empresa: 'A'.repeat(121) }))).status, 400);
+
+  // Ampliar estadía sin fecha de salida devuelve mensaje claro
+  await checkin(10, '99009702', { hospedaje_desde: dateOffset(0), hospedaje_hasta: null });
+  const openGuest = (await room(10)).clientes_activos[0];
+  const extendOpen = await request(`/estadias/${openGuest.id}/ampliar`, 'POST', {
+    habitacion_id: ids.get(10), version: openGuest.version, hasta_actual: dateOffset(0), hasta: dateOffset(2),
+  });
+  assert.equal(extendOpen.status, 400);
+  assert.match(extendOpen.data.error, /Definí primero una fecha de salida/);
+
+  // expireStays no cierra huéspedes si existiera hospedaje_hasta = '' en base heredada
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare("UPDATE clientes SET hospedaje_hasta = '' WHERE id = ?").run(openGuest.id);
+  } finally {
+    db.close();
+  }
+  assert.equal((await room(10)).cantidad_huespedes, 1);
 });

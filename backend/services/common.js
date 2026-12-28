@@ -21,7 +21,8 @@ function integer(value) {
 function normalizeDni(value) {
   if (value == null) return null;
   if (typeof value !== 'string') throw new ApiError('El DNI debe ser un texto');
-  return value.replace(/[.\s]/gu, '') || null;
+  const cleaned = value.replace(/[.\s-]/gu, '').toUpperCase();
+  return cleaned || null;
 }
 
 function cleanText(value) {

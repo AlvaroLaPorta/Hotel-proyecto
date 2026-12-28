@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import { localDateISO } from '../utils/dates';
+import { normalizeDni } from '../utils/dni';
 import { Actions, Button, Feedback, Field } from './UI';
 import styles from './GuestForm.module.css';
 
@@ -32,12 +33,13 @@ export default function GuestForm({ roomId, guest, initialDni, checkIn, editStay
   const [searchRevision, searchAgain] = useState(0);
   const companies = useResource('/empresas', { timeoutMs: 10_000, validate: Array.isArray });
   const dni = values.dni.trim();
+  const requireDni = Boolean(checkIn || (editStay && guest?.activo));
   const lookupEnabled = checkIn || Boolean(onOpenGuest);
   const matchedGuest = lookup?.dni === dni ? lookup.guest : null;
   const transfer = checkIn && matchedGuest?.activo && matchedGuest.habitacion_id !== roomId;
   const lookupPending = lookupEnabled && Boolean(dni) && lookup?.dni !== dni;
   const openExisting = Boolean(onOpenGuest && matchedGuest);
-  const submitDisabled = busy || lookupPending || Boolean(lookup?.error) || openExisting;
+  const submitDisabled = busy || lookupPending || Boolean(lookup?.error) || openExisting || (requireDni && !normalizeDni(dni));
   const companyInList = companies.data?.some(({ id }) => String(id) === values.empresa_id);
 
   useEffect(() => {
@@ -101,7 +103,7 @@ export default function GuestForm({ roomId, guest, initialDni, checkIn, editStay
     }}>
       <fieldset disabled={busy}>
         <div className={styles.search}>
-          <Field label="DNI"><input {...control('dni')} inputMode="numeric" maxLength={20} autoFocus={lookupEnabled} /></Field>
+          <Field label="DNI"><input {...control('dni')} inputMode="numeric" maxLength={20} autoFocus={lookupEnabled} required={requireDni} /></Field>
           {lookupEnabled && <Button onClick={() => searchAgain((value) => value + 1)} disabled={!dni}>Buscar DNI</Button>}
         </div>
         {lookupPending && <Feedback>Buscando DNI…</Feedback>}

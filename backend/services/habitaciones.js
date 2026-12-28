@@ -91,18 +91,21 @@ function verifyAssignment(db, room, people = 1, { vacant = false } = {}) {
 
 function updateRoom(db, roomId, data) {
   const room = getOrMissing(roomById(db, roomId));
+  if (isSpecialRoom(room) && (Object.hasOwn(data, 'capacidad') || Object.hasOwn(data, 'en_mantenimiento'))) {
+    throw new ApiError('Este espacio es de uso interno.');
+  }
   if (Object.hasOwn(data, 'capacidad')) {
     const capacity = integer(data.capacidad);
     if (capacity === null) throw new ApiError('La capacidad debe ser un número entero');
-    if (capacity < 1) throw new ApiError('La capacidad debe ser al menos 1');
+    if (capacity < 1 || capacity > 20) throw new ApiError('La capacidad debe estar entre 1 y 20 huéspedes');
     if (capacity < activeCount(db, roomId)) {
       throw new ApiError('La capacidad es menor a la cantidad de huéspedes activos');
     }
     room.capacidad = capacity;
   }
   if (Object.hasOwn(data, 'numero')) {
-    const number = integer(typeof data.numero === 'number' ? Math.trunc(data.numero) : data.numero);
-    if (number === null) throw new ApiError('El número de habitación debe ser un entero');
+    const number = integer(data.numero);
+    if (number === null || number < 1) throw new ApiError('El número de habitación debe ser un entero mayor o igual a 1');
     if (db.prepare('SELECT 1 FROM habitaciones WHERE numero = ? AND id != ?').get(number, roomId)) {
       throw new ApiError(`Ya existe la habitación ${number}`);
     }
@@ -113,14 +116,14 @@ function updateRoom(db, roomId, data) {
   }
   if (Object.hasOwn(data, 'en_mantenimiento')) {
     const maintenance = data.en_mantenimiento;
-    if (maintenance !== null && typeof maintenance !== 'boolean' && maintenance !== 0 && maintenance !== 1) {
+    if (typeof maintenance !== 'boolean' && maintenance !== 0 && maintenance !== 1) {
       throw new ApiError('El estado de mantenimiento debe ser verdadero o falso');
     }
     if (maintenance && !room.en_mantenimiento) {
       const block = maintenanceBlock(db, roomId, activeCount(db, roomId) > 0);
       if (block) throw new ApiError(block, 409);
     }
-    room.en_mantenimiento = maintenance === null ? null : Number(maintenance);
+    room.en_mantenimiento = Number(maintenance);
   }
   db.prepare(`
     UPDATE habitaciones SET numero = ?, capacidad = ?, en_mantenimiento = ? WHERE id = ?

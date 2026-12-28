@@ -116,7 +116,30 @@ function selectedRoom(db, roomId) {
   return room;
 }
 
+function assertNoDuplicateActiveDni(db, dni, excludeGuestId = null) {
+  const normalized = normalizeDni(dni);
+  if (!normalized) return;
+  const conflict = db.prepare(`
+    SELECT c.id, c.nombre, c.apellido, h.numero AS habitacion_numero
+    FROM clientes c
+    LEFT JOIN habitaciones h ON h.id = c.habitacion_id
+    WHERE c.activo = 1 AND c.id IS NOT ? AND normalize_dni(c.dni) = ?
+    LIMIT 1
+  `).get(excludeGuestId, normalized);
+  if (conflict) {
+    throw new ApiError(
+      `Ya existe una estadía activa con el mismo DNI (${conflict.nombre} ${conflict.apellido} en habitación ${conflict.habitacion_numero ?? 'sin número'}).`,
+      409,
+    );
+  }
+}
+
 function stayDates(data, active, previous = {}, required = false) {
+  if (active && Object.hasOwn(data, 'hospedaje_desde')
+    && (data.hospedaje_desde == null || data.hospedaje_desde === '')
+    && previous.hospedaje_desde) {
+    throw new ApiError('La fecha de entrada no puede quedar vacía en una estadía activa.');
+  }
   function read(field) {
     const value = Object.hasOwn(data, field) ? data[field] : previous[field];
     if (value == null || value === '') return null;
@@ -150,6 +173,7 @@ function assignmentDates(data, guest, room) {
 
 function createGuest(db, data, room, { fromPlan = false, requireNew = false } = {}) {
   const dni = normalizeDni(data.dni);
+  if (room && !dni) throw new ApiError('Ingresá el DNI del huésped para registrar la estadía.');
   const existing = findGuest(db, dni);
   if (requireNew && existing) throw new ApiError('Ya existe un cliente con ese DNI', 409);
   if (existing) verifyVersion(existing, data.version);
@@ -164,6 +188,7 @@ function createGuest(db, data, room, { fromPlan = false, requireNew = false } = 
   const contact = contactValues(db, data, fromPlan ? existing : undefined);
   if (!contact[0] || !contact[1]) throw new ApiError('Nombre y apellido son obligatorios');
   if (room) {
+    assertNoDuplicateActiveDni(db, dni, existing?.id ?? null);
     const [nombre, apellido, , , empresa_id] = contact;
     verifyStayReservation(db, room.id, end, [{ nombre, apellido, empresa_id }]);
   }
@@ -203,28 +228,39 @@ function checkinGroup(db, data) {
   if (!room) throw new ApiError('La habitación ya no está disponible', 409);
   verifyAssignment(db, room, people, { vacant: true });
 
+  const holderDni = normalizeDni(holder.dni);
+  if (holderStays && !holderDni) {
+    throw new ApiError('El titular necesita un DNI registrado para hospedarse.');
+  }
   const guests = holderStays ? [holder] : [];
-  const usedDnis = new Set([normalizeDni(holder.dni)]);
+  const usedIds = new Set(holderStays ? [holder.id] : []);
+  const usedDnis = new Set(holderStays && holderDni ? [holderDni] : []);
   for (const companion of companions) {
     if (!companion || typeof companion !== 'object' || Array.isArray(companion)) {
       throw new ApiError('Revisá los datos de los huéspedes');
     }
     const dni = normalizeDni(companion.dni);
-    if (dni && usedDnis.has(dni)) throw new ApiError('El mismo DNI no puede figurar dos veces en el ingreso');
-    if (dni) usedDnis.add(dni);
+    if (!dni) throw new ApiError('Ingresá el DNI de cada huésped para registrar la estadía.');
+    if (usedDnis.has(dni)) throw new ApiError('El mismo DNI no puede figurar dos veces en el ingreso');
+    usedDnis.add(dni);
 
     let guest = findGuest(db, dni);
     if ((guest?.id ?? null) !== (companion.cliente_id ?? null)
       || (guest && (guest.nombre !== companion.nombre || guest.apellido !== companion.apellido))) {
       throw new ApiError('El DNI no coincide con la ficha revisada. Volvé a buscar al huésped.', 409);
     }
-    if (guest) verifyVersion(guest, companion.version);
+    if (guest) {
+      if (usedIds.has(guest.id)) throw new ApiError('Un mismo huésped no puede figurar dos veces en el ingreso', 409);
+      verifyVersion(guest, companion.version);
+      usedIds.add(guest.id);
+    }
     if (!guest) {
       const { nombre, apellido } = companion;
       if (typeof nombre !== 'string' || !nombre.trim() || typeof apellido !== 'string' || !apellido.trim()) {
         throw new ApiError('Completá el nombre y el apellido de cada huésped nuevo');
       }
       guest = insertGuest(db, dni, contactValues(db, companion));
+      usedIds.add(guest.id);
     }
     guests.push(guest);
   }
@@ -233,6 +269,7 @@ function checkinGroup(db, data) {
     if (guest.activo && guest.habitacion_id) {
       throw new ApiError(`${guest.nombre} ${guest.apellido} ya tiene una estadía activa`, 409);
     }
+    assertNoDuplicateActiveDni(db, guest.dni, guest.id);
   }
   verifyStayReservation(db, room.id, end, guests);
   if (holder.archivado && !holderStays) db.prepare('UPDATE clientes SET archivado = 0 WHERE id = ?').run(holder.id);
@@ -263,17 +300,23 @@ function updateGuest(db, guestId, data) {
   if (['nombre', 'apellido'].some((field, index) => Object.hasOwn(data, field) && !contact[index])) {
     throw new ApiError('Nombre y apellido son obligatorios');
   }
+  let dni = guest.dni;
+  if (Object.hasOwn(data, 'dni') && data.dni !== (guest.dni ?? '')) {
+    dni = normalizeDni(data.dni);
+    if (dni) {
+      const duplicate = db.prepare('SELECT id FROM clientes WHERE normalize_dni(dni) = ? AND id != ? LIMIT 1').get(dni, guestId);
+      if (duplicate) throw new ApiError('Ya existe un cliente con ese DNI', 409);
+    }
+  }
   const roomId = roomSpecified ? room?.id : guest.activo && guest.habitacion_id;
+  if (roomId) {
+    if (!normalizeDni(dni)) throw new ApiError('Ingresá el DNI del huésped para registrar la estadía.');
+    assertNoDuplicateActiveDni(db, dni, guestId);
+  }
   const [nombre, apellido, , , empresa_id] = contact;
   if (roomId && (!guest.activo || roomId !== guest.habitacion_id || empresa_id !== guest.empresa_id
     || parseDate(end) !== parseDate(guest.hospedaje_hasta))) {
     verifyStayReservation(db, roomId, end, [{ nombre, apellido, empresa_id }]);
-  }
-  let dni = guest.dni;
-  if (Object.hasOwn(data, 'dni') && data.dni !== (guest.dni ?? '')) {
-    dni = normalizeDni(data.dni);
-    const existing = findGuest(db, dni);
-    if (existing && existing.id !== guestId) throw new ApiError('Ya existe un cliente con ese DNI', 409);
   }
   if (roomSpecified) assignGuest(db, guest, room);
   setContact(db, guestId, dni, contact);

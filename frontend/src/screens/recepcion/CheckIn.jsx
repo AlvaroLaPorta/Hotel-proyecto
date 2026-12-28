@@ -29,7 +29,8 @@ function Companion({ index, number, companies, onChange }) {
   const companyId = guest ? guest.empresa_id ?? null : newCompanyId;
   const mismatch = guest && [[name, guest.nombre], [surname, guest.apellido]].some(([entered, saved]) =>
     entered.trim() && entered.trim().localeCompare(saved, 'es-AR', { sensitivity: 'accent' }) !== 0);
-  const blocked = Boolean(lookup.pending || lookupError || hasMatches || (mismatch && !reviewed)
+  const normalizedDni = normalizeDni(dni);
+  const blocked = Boolean(!normalizedDni || lookup.pending || lookupError || hasMatches || (mismatch && !reviewed)
     || (guest?.activo && guest.habitacion_id));
 
   useEffect(() => {
@@ -48,8 +49,8 @@ function Companion({ index, number, companies, onChange }) {
   return (
     <fieldset className={styles.companion}>
       <legend>Huésped {number}</legend>
-      <Field label="DNI (opcional)">
-        <input ref={input} name={`dni-${index}`} value={dni} onChange={(event) => {
+      <Field label="DNI">
+        <input ref={input} name={`dni-${index}`} required value={dni} onChange={(event) => {
           setReviewed(false);
           setExactDni(null);
           setDni(event.target.value);
@@ -108,6 +109,7 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
   const lookup = useDniLookup(picked ? '' : dni, exactDni);
   const holder = picked ?? lookup.result?.guest;
   const holderHasRoom = holder?.activo && holder.habitacion_id;
+  const holderMissingDni = Boolean(holderStays && holder && !normalizeDni(holder.dni));
   const action = useAction();
   const maxCapacity = Math.max(1, ...availableRooms.map((room) => room.capacidad));
   const groupSize = Number(people);
@@ -144,7 +146,7 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
   const selectedRoom = eligibleRooms.find((room) => String(room.id) === roomId);
   const selectedConflict = blockedRooms.get(Number(roomId));
   const selectedPeriods = periodsByRoom.get(selectedRoom?.id);
-  const canSubmit = holder && selectedRoom && contracts.data && !contracts.error && !(holderStays && holderHasRoom) && companionsReady;
+  const canSubmit = holder && selectedRoom && contracts.data && !contracts.error && !(holderStays && holderHasRoom) && !holderMissingDni && companionsReady;
 
   function changeDni(value) {
     setDni(value);
@@ -276,6 +278,7 @@ export default function CheckIn({ availableRooms, initialGuest, onRegister, onSa
               </label>
               {holderStays && <p className={styles.found}><strong>{holder.nombre} {holder.apellido}</strong><span>Titular alojado</span></p>}
               {holderStays && holderHasRoom && <Feedback error="Cerrá la estadía activa del titular antes de registrar otro ingreso." />}
+              {holderMissingDni && <Feedback error="El titular necesita un DNI registrado para hospedarse. Editá su ficha en Clientes o desmarcá esta opción." />}
               {Array.from({ length: companions }, (_, index) => (
                 <Companion key={index} index={index} number={index + 1 + Number(holderStays)} companies={companies.data ?? []}
                   onChange={onCompanionChange} />

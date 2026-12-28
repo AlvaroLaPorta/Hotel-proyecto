@@ -42,14 +42,15 @@ function upcomingDepartures(db) {
 
 function extendStay(db, guestId, data) {
   const guest = getOrMissing(guestById(db, guestId));
-  const end = parseDate(data.hasta);
-  const expected = parseDate(data.hasta_actual);
-  if (!expected || !end || end <= expected) throw new ApiError('Elegí una fecha posterior a la salida prevista.');
   if (!guest.activo || !guest.habitacion_id || guest.habitacion_id !== data.habitacion_id) {
     throw new ApiError('Esta estadía ya no está activa en esa habitación. Volvé a consultar la agenda.', 409);
   }
   verifyVersion(guest, data.version);
   const current = parseDate(guest.hospedaje_hasta);
+  if (!current) throw new ApiError('Definí primero una fecha de salida en la ficha del huésped.');
+  const end = parseDate(data.hasta);
+  const expected = parseDate(data.hasta_actual);
+  if (!expected || !end || end <= expected) throw new ApiError('Elegí una fecha posterior a la salida prevista.');
   if (current === end) return { cliente: serializeGuest(guest) };
   if (current !== expected) throw new ApiError('La salida prevista cambió. Volvé a consultar la agenda.', 409);
 
@@ -109,7 +110,7 @@ function closeStays(db, guests, { automatic = false } = {}) {
 
 function expireStays(db) {
   const today = localDate();
-  const expired = 'FROM clientes WHERE activo = 1 AND hospedaje_hasta < ?';
+  const expired = "FROM clientes WHERE activo = 1 AND hospedaje_hasta IS NOT NULL AND hospedaje_hasta != '' AND hospedaje_hasta < ?";
   if (!db.prepare(`SELECT 1 ${expired} LIMIT 1`).get(today)) return;
   writeTransaction(db, () => closeStays(db, db.prepare(`SELECT * ${expired} ORDER BY id`).all(today), { automatic: true }));
 }

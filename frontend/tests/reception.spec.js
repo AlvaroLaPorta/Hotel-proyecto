@@ -629,10 +629,11 @@ test('Recepción enlaza el alta con un check-in grupal y registra las salidas', 
   const departure = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   await page.getByLabel('Salida prevista').fill(departure);
   const first = page.getByRole('group', { name: 'Huésped 1', exact: true });
-  await first.getByLabel('DNI (opcional)').fill('00280');
+  await first.getByLabel('DNI').fill('00280');
   await first.getByRole('button', { name: `Clara Paz DNI ${returningDni}` }).click();
   await expect(first).toContainText('Clara Paz');
   const second = page.getByRole('group', { name: 'Huésped 2', exact: true });
+  await second.getByLabel('DNI').fill('99002803');
   await second.getByLabel('Nombre').fill('Rita');
   await second.getByLabel('Apellido').fill('Suárez');
   await page.getByRole('button', { name: 'Confirmar check-in' }).click();
@@ -710,20 +711,135 @@ test('el plano resalta estados, localiza habitaciones y permite editar la ficha 
   await expect(details.getByRole('heading', { name: 'Habitación 17' })).toBeFocused();
 
   const view = page.getByRole('group', { name: 'Vista del plano' });
-  await expect(view.getByRole('button', { name: 'Maqueta 3D' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(view.getByRole('button', { name: 'Maqueta 2.5D' })).toHaveAttribute('aria-pressed', 'true');
   await view.getByRole('button', { name: 'Planta' }).click();
   const floor = page.getByRole('region', { name: 'Plano del piso 2' });
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'false');
   await expect(room(page, 17)).toHaveAttribute('aria-pressed', 'true');
   await expect(details.getByRole('heading', { name: 'Habitación 17' })).toBeVisible();
-  await view.getByRole('button', { name: 'Maqueta 3D' }).click();
+  await view.getByRole('button', { name: 'Maqueta 2.5D' }).click();
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
-  const angles = page.getByRole('group', { name: 'Ángulo de la maqueta 3D' });
-  await angles.getByRole('button', { name: 'Isométrica' }).click();
-  await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-angle', 'isometric');
-  await angles.getByRole('button', { name: 'Frontal' }).click();
-  await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-angle', 'frontal');
+  await expect(page.getByRole('group', { name: 'Ángulo de la maqueta 3D' })).toHaveCount(0);
   await expect(floor.getByRole('button')).toHaveCount(10);
+});
+
+test('Habitaciones muestra señales operativas de hoy, filtros rápidos y tooltip por foco', async ({ page, request }) => {
+  const today = new Date();
+  const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const todayIso = iso(today);
+  const nextWeek = new Date(today);
+  nextWeek.setDate(nextWeek.getDate() + 3);
+  const rooms = await (await request.get('/api/habitaciones')).json();
+  // Preferir una habitación normal de fila inferior (06, 08, 09) para probar el recambio mismo día en placa estrecha
+  const floor1Available = rooms.filter((item) => item.piso === 1 && item.disponible);
+  const roomTurnover = floor1Available.find((item) => item.tipo === 'normal' && item.numero >= 6) || floor1Available[0];
+  const roomArr = floor1Available.find((item) => item.id !== roomTurnover.id);
+  expect(roomTurnover && roomArr).toBeTruthy();
+
+  let guest;
+  let contract;
+  try {
+    const checkedIn = await request.post('/api/checkin', {
+      data: {
+        dni: '99110001',
+        nombre: 'Laura',
+        apellido: 'Méndez',
+        empresa: 'PETROSUR ENERGÍA',
+        hospedaje_desde: todayIso,
+        hospedaje_hasta: todayIso,
+        habitacion_id: roomTurnover.id,
+      },
+    });
+    await expect(checkedIn).toBeOK();
+    [guest] = (await checkedIn.json()).clientes_activos;
+
+    const contractRes = await request.post('/api/calendario-contratos', {
+      data: {
+        empresa: 'Tecpetrol',
+        desde: todayIso,
+        hasta: iso(nextWeek),
+        habitaciones_ids: [roomTurnover.id, roomArr.id],
+      },
+    });
+    await expect(contractRes).toBeOK();
+    contract = await contractRes.json();
+
+    await page.goto('/habitaciones');
+    const floor = page.getByRole('region', { name: 'Plano del piso 1' });
+    await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
+    // Accesibilidad: label del buscador oculto visualmente y <svg> no usa role="img" sobre controles interactivos
+    const searchLabelBox = await page.locator('label[for="room-search"]').boundingBox();
+    expect(searchLabelBox && searchLabelBox.width <= 1).toBe(true);
+    await expect(floor.locator('svg')).not.toHaveAttribute('role', 'img');
+
+    // En Maqueta 2.5D se ven estado textual y empresa al mismo tiempo, sin colisión con píldoras de recambio
+    const turnoverRoom = room(page, roomTurnover.numero);
+    await expect(turnoverRoom.locator('[data-room-status="true"]')).toHaveText('Ocup.');
+    await expect(turnoverRoom.locator('[data-room-subtitle="true"]')).toContainText('PETRO');
+    const checkNoOverlap = async () => {
+      const subBox = await turnoverRoom.locator('[data-room-subtitle="true"]').boundingBox();
+      const pillBoxes = await turnoverRoom.locator('[data-room-pill]').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().left));
+      expect(subBox && pillBoxes.length === 2).toBe(true);
+      expect(subBox.x + subBox.width).toBeLessThanOrEqual(Math.min(...pillBoxes) + 1);
+    };
+    await checkNoOverlap();
+
+    const states = page.getByRole('group', { name: 'Resaltar por estado' });
+    const departing = states.getByRole('button', { name: /^Salen hoy 1$/ });
+    const arriving = states.getByRole('button', { name: /^Llegan hoy 2$/ });
+    await departing.click();
+    await expect(turnoverRoom).toHaveAttribute('data-highlighted', 'true');
+    await expect(room(page, roomArr.numero)).not.toHaveAttribute('data-highlighted', 'true');
+
+    await arriving.click();
+    await expect(room(page, roomArr.numero)).toHaveAttribute('data-highlighted', 'true');
+    await expect(turnoverRoom).toHaveAttribute('data-highlighted', 'true');
+    await arriving.click();
+
+    const depName = `Habitación ${String(roomTurnover.numero).padStart(2, '0')}`;
+    const arrName = `Habitación ${String(roomArr.numero).padStart(2, '0')}`;
+    await turnoverRoom.focus();
+    const tooltip = page.getByRole('tooltip');
+    await expect(tooltip).toContainText(depName);
+    await expect(tooltip).toContainText('Empresa: PETROSUR ENERGÍA');
+    await expect(tooltip).toContainText('Sale hoy');
+    await expect(tooltip).toContainText('Llega hoy por contrato: Tecpetrol');
+
+    await page.keyboard.press('Escape');
+    await expect(tooltip).toHaveCount(0);
+
+    await room(page, roomArr.numero).focus();
+    await expect(tooltip).toContainText(arrName);
+    await expect(tooltip).toContainText('Llega hoy por contrato: Tecpetrol');
+
+    // Sin scroll horizontal en escritorio en Maqueta 2.5D y Planta, y sin colisión en Planta 2D
+    expect(await floor.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    await page.getByRole('group', { name: 'Vista del plano' }).getByRole('button', { name: 'Planta' }).click();
+    await expect(floor.locator('svg')).not.toHaveAttribute('role', 'img');
+    await checkNoOverlap();
+    expect(await floor.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  } finally {
+    if (guest) {
+      const out = await request.post(`/api/checkout-guest/${guest.id}`, { data: guest });
+      if (out.ok()) {
+        const updated = await out.json();
+        if (updated.limpieza_pendiente_id) {
+          await request.put(`/api/habitaciones/${roomTurnover.id}/limpieza`, { data: updated });
+        }
+      }
+    }
+    if (contract?.id) await request.delete(`/api/calendario-contratos/${contract.id}`);
+  }
+});
+
+test('Habitaciones degrada sin bloquearse si falla la consulta de contratos de hoy', async ({ page }) => {
+  await page.route('**/api/calendario-contratos*', (route) => route.fulfill({ status: 503, json: { error: 'Sin servicio' } }));
+  await page.goto('/habitaciones');
+  const floor = page.getByRole('region', { name: 'Plano del piso 1' });
+  await expect(floor.getByRole('button')).toHaveCount(10);
+  await expect(page.getByRole('group', { name: 'Resaltar por estado' }).getByRole('button', { name: /Llegan hoy 0/ })).toBeVisible();
+  await room(page, 1).click();
+  await expect(page.locator('#room-details').getByRole('heading', { name: 'Habitación 01' })).toBeFocused();
 });
 
 test('Habitaciones muestra el piso completo en una pantalla angosta', async ({ page }) => {
@@ -745,7 +861,7 @@ test('Habitaciones muestra el piso completo en una pantalla angosta', async ({ p
   await expect(details.getByRole('heading')).toBeFocused();
   await expect(details).toContainText('Sala de Termotanque');
 
-  await view.getByRole('button', { name: 'Maqueta 3D' }).click();
+  await view.getByRole('button', { name: 'Maqueta 2.5D' }).click();
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
   await plant.click();
   await expect(room(page, 4)).toHaveAttribute('aria-pressed', 'true');

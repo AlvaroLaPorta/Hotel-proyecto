@@ -107,3 +107,31 @@ test('una base incompatible se rechaza sin cambiar su contenido', (t) => {
   assert.throws(() => openDatabase(file), /Base de datos incompatible.*Faltan columnas en clientes/);
   assert.deepEqual(readFileSync(file), before);
 });
+
+test('openDatabase activa foreign_keys, limpia huérfanos y normaliza fechas vacías heredadas', (t) => {
+  const file = join(tempDirectory(t), 'dirty.db');
+  const initial = openDatabase(file);
+  initial.exec('PRAGMA foreign_keys = OFF');
+  initial.exec(`
+    INSERT INTO habitaciones_contrato (periodo_id, habitacion_id) VALUES (9999, 1);
+    INSERT INTO clientes (dni, nombre, apellido, hospedaje_desde, hospedaje_hasta, habitacion_id, activo, created_at)
+    VALUES ('99001122', 'Ana', 'Vacia', '', '', 1, 1, '2026-01-01 00:00:00');
+    INSERT INTO clientes (dni, nombre, apellido, habitacion_id, activo, created_at)
+    VALUES ('99001123', 'Luis', 'SinHab', NULL, 1, '2026-01-01 00:00:00');
+  `);
+  initial.close();
+
+  const db = openDatabase(file);
+  try {
+    assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS total FROM habitaciones_contrato WHERE periodo_id = 9999').get().total, 0);
+    const ana = db.prepare("SELECT hospedaje_desde, hospedaje_hasta, activo FROM clientes WHERE dni = '99001122'").get();
+    assert.equal(ana.hospedaje_desde, null);
+    assert.equal(ana.hospedaje_hasta, null);
+    assert.equal(ana.activo, 1);
+    const luis = db.prepare("SELECT activo FROM clientes WHERE dni = '99001123'").get();
+    assert.equal(luis.activo, 0);
+  } finally {
+    db.close();
+  }
+});
