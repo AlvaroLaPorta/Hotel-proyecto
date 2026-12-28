@@ -10,12 +10,19 @@ import RoomSearch from './RoomSearch';
 import { roomStatus, statusLabels } from './roomStatus';
 import styles from './Habitaciones.module.css';
 
+const cameraAngles = [
+  { id: 'frontal', label: 'Frontal' },
+  { id: 'isometric', label: 'Isométrica' },
+  { id: 'elevated', label: 'Elevada' },
+];
+
 export default function Habitaciones() {
   const location = useLocation();
   const resource = useResource('/habitaciones', { refreshMs: 60_000 });
   const { data: rooms = [], error, loading, reload } = resource;
   const [floor, setFloor] = useState(1);
   const [perspective, setPerspective] = useState(() => window.matchMedia('(min-width: 48em)').matches);
+  const [angle, setAngle] = useState('frontal');
   const [selectedId, setSelectedId] = useState(null);
   const [highlightedStatus, setHighlightedStatus] = useState(location.state?.highlightedStatus ?? null);
   const [resetSnapshot, setResetSnapshot] = useState(null);
@@ -101,9 +108,28 @@ export default function Habitaciones() {
       {loading && <Feedback>Cargando habitaciones…</Feedback>}
       {resource.data && (
         <div className={styles.planWorkspace}>
-          {perspective && floorRooms.length > 0 && <p className={styles.planHint}>Deslizá la maqueta para ver todas las habitaciones.</p>}
-          <FloorPlan key={floor} planRef={plan} rooms={floorRooms} floor={floor} perspective={perspective} selectedId={selectedId}
-            highlightedStatus={highlightedStatus} onSelect={selectRoom} />
+          <div className={styles.planColumn}>
+            {perspective && floorRooms.length > 0 && (
+              <div className={styles.cameraBar}>
+                <p className={styles.planHint}>Deslizá la maqueta para ver todas las habitaciones.</p>
+                <div className={styles.cameraAngles} role="group" aria-label="Ángulo de la maqueta 3D">
+                  <span className={styles.cameraLabel} aria-hidden="true">Perspectiva</span>
+                  {cameraAngles.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={angle === preset.id}
+                      onClick={() => setAngle(preset.id)}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <FloorPlan key={floor} planRef={plan} rooms={floorRooms} floor={floor} perspective={perspective} angle={angle} selectedId={selectedId}
+              highlightedStatus={highlightedStatus} onSelect={selectRoom} />
+          </div>
           <section id="room-details" aria-labelledby="room-details-heading" className={styles.details}>
             {selectedRoom ? (
               <RoomDetails key={selectedRoom.id} room={selectedRoom} headingRef={detailsHeading} onClose={closeDetails} onChange={refreshed} onRefresh={reload} />
