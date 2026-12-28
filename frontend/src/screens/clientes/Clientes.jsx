@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import GuestForm from '../../components/GuestForm';
 import Icon from '../../components/Icon';
 import { Actions, Button, Confirmation, Feedback, Field, Modal, PageHeading } from '../../components/UI';
-import { formatDate } from '../../utils/dates';
+import { formatDate, localDateISO } from '../../utils/dates';
 import { normalizeDni } from '../../utils/dni';
 import { useAction } from '../../hooks/useAction';
 import { useResource } from '../../hooks/useResource';
@@ -15,6 +15,67 @@ const additionalFields = [
   ['telefono', 'Teléfono'], ['empresa_id', 'Empresa'],
 ];
 const allFields = [['dni', 'DNI'], ['nombre', 'Nombre o apellido'], ...additionalFields];
+
+function ClientTable({ guests, dni, onOpen }) {
+  const day = new Date();
+  const today = localDateISO(day);
+  day.setDate(day.getDate() + 1);
+  const tomorrow = localDateISO(day);
+
+  return (
+    <div className={styles.tableFrame}>
+      <table aria-label="Resultados de clientes" className={styles.clientTable}>
+        <thead>
+          <tr>{['Cliente', 'Empresa', 'Habitación', 'Estado', 'Salida prevista'].map((label) => (
+            <th key={label} scope="col">{label}</th>
+          ))}</tr>
+        </thead>
+        <tbody>
+          {guests.map((guest) => {
+            const staying = Boolean(guest.activo && guest.habitacion_id);
+            const departure = staying && guest.hospedaje_hasta;
+            const relativeDay = departure === today ? 'Hoy' : departure === tomorrow ? 'Mañana' : '';
+            return (
+              <tr
+                key={guest.id}
+                data-staying={staying}
+                data-dni-match={Boolean(dni && normalizeDni(dni) === normalizeDni(guest.dni))}
+                onClick={(event) => onOpen(guest, event.currentTarget.querySelector('button'))}
+              >
+                <th scope="row">
+                  <button type="button" className={styles.clientName} aria-describedby={`client-dni-${guest.id}`}>
+                    {guest.nombre} {guest.apellido}
+                  </button>
+                  <span id={`client-dni-${guest.id}`} className={styles.secondary}>{guest.dni ? `DNI ${guest.dni}` : 'Sin DNI registrado'}</span>
+                  <Icon name="chevronRight" className={styles.openArrow} />
+                </th>
+                <td className={styles.company}>{guest.empresa || '—'}</td>
+                <td className={styles.room}>
+                  {staying && guest.habitacion_numero != null
+                    ? <><span className={styles.roomLabel}>Habitación </span>{guest.habitacion_numero}</>
+                    : '—'}
+                </td>
+                <td className={styles.state}>
+                  {staying ? <span className={styles.occupied}>Hospedado</span>
+                    : <span className={styles.secondary}>{guest.archivado ? 'Archivado' : 'Sin estadía activa'}</span>}
+                </td>
+                <td className={styles.departure}>
+                  <span className={styles.dateLabel} aria-hidden="true">Salida </span>
+                  {departure ? (
+                    <time dateTime={departure}>
+                      {relativeDay && <strong data-today={departure === today}>{relativeDay}</strong>}
+                      <span>{formatDate(departure)}</span>
+                    </time>
+                  ) : staying ? 'Sin fecha' : '—'}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function ClientEditor({ guest, initialDni, onClose, onSaved, onOpenGuest, onConflict }) {
   const action = useAction();
@@ -71,6 +132,13 @@ export default function Clientes() {
   const newClientButton = useRef(null);
   const returnToList = useRef(null);
   const lastPage = Math.max(1, resource.data?.pages ?? page);
+
+  useEffect(() => {
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(resource.reload, midnight.getTime() - Date.now());
+    return () => clearTimeout(timer);
+  }, [resource.reload]);
 
   useEffect(() => () => clearTimeout(searchTimer.current), []);
   useEffect(() => {
@@ -174,36 +242,16 @@ export default function Clientes() {
           event.preventDefault();
           search(Object.fromEntries(new FormData(event.currentTarget)), true);
         }} onReset={() => search({})}>
-          <h2 className={styles.searchHeading}><Icon name="search" />Buscar clientes</h2>
           <div className={styles.primaryFilters}>
-            <Field label="DNI"><input ref={searchInput} name="dni" inputMode="numeric" autoComplete="off" placeholder="Ingresá algunos dígitos" /></Field>
+            <Field label="DNI"><input ref={searchInput} name="dni" inputMode="numeric" autoComplete="off" placeholder="Completo o parcial" /></Field>
             <Field label="Nombre o apellido"><input name="nombre" /></Field>
-            <Actions><Button type="submit" variant="primary">Buscar</Button><Button type="reset">Limpiar</Button></Actions>
-          </div>
-          <div className={styles.filterSummary}>
-            <Button ref={additionalToggle} variant="quiet" aria-expanded={showAdditional} aria-controls="client-additional-filters" onClick={() => setShowAdditional((open) => !open)}>
-              Filtros adicionales
-            </Button>
-            {hasFilters && (
-              <div className={styles.appliedFilters}>
-                <span>Filtros activos</span>
-                <ul aria-label="Filtros activos">
-                  {allFields.filter(([name]) => filters[name]).map(([name, label]) => (
-                    <li key={name}>
-                      <button
-                        type="button"
-                        className={styles.filterChip}
-                        aria-label={`Quitar filtro ${label} ${name === 'empresa_id' ? companyFilterName ?? filters[name] : filters[name]}`}
-                        onClick={() => removeFilter(name)}
-                      >
-                        <span><strong>{label}</strong> {name === 'empresa_id' ? companyFilterName ?? filters[name] : filters[name]}</span>
-                        <span className={styles.removeMark} aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <Actions>
+              <Button ref={additionalToggle} variant="quiet" aria-label="Filtros adicionales" aria-expanded={showAdditional} aria-controls="client-additional-filters" onClick={() => setShowAdditional((open) => !open)}>
+                Filtros
+              </Button>
+              <Button type="submit" variant="primary"><Icon name="search" />Buscar</Button>
+              <Button type="reset" variant="quiet">Limpiar</Button>
+            </Actions>
           </div>
           <div id="client-additional-filters" className={styles.additionalFilters} hidden={!showAdditional}>
             <Field label="Teléfono"><input name="telefono" type="tel" /></Field>
@@ -215,10 +263,43 @@ export default function Clientes() {
             </Field>
             {companies.error && <Actions><Feedback error="No se pudieron consultar las empresas." /><Button onClick={companies.reload}>Reintentar</Button></Actions>}
           </div>
+          {hasFilters && (
+            <div className={styles.appliedFilters}>
+              <span>Filtros activos</span>
+              <ul aria-label="Filtros activos">
+                {allFields.filter(([name]) => filters[name]).map(([name, label]) => (
+                  <li key={name}>
+                    <button
+                      type="button"
+                      className={styles.filterChip}
+                      aria-label={`Quitar filtro ${label} ${name === 'empresa_id' ? companyFilterName ?? filters[name] : filters[name]}`}
+                      onClick={() => removeFilter(name)}
+                    >
+                      <span><strong>{label}</strong> {name === 'empresa_id' ? companyFilterName ?? filters[name] : filters[name]}</span>
+                      <span className={styles.removeMark} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {notice && <Feedback>{notice}</Feedback>}
         </form>
-        {notice && <Feedback>{notice}</Feedback>}
         <section className={styles.results} aria-labelledby="client-results-heading">
-          <h2 id="client-results-heading">{archived ? 'Clientes archivados' : hasFilters ? 'Resultados de búsqueda' : 'Listado de clientes'}</h2>
+          <div className={styles.resultHeading}>
+            <h2 id="client-results-heading">{archived ? 'Clientes archivados' : hasFilters ? 'Resultados de búsqueda' : 'Listado de clientes'}</h2>
+            {total > 0 && (
+              <nav className={styles.pagination} aria-label="Páginas de clientes">
+                <span>{total} {total === 1 ? 'cliente' : 'clientes'}{lastPage > 1 && ` · Página ${page} de ${lastPage}`}</span>
+                {lastPage > 1 && (
+                  <Actions>
+                    <Button aria-label="Anterior" onClick={() => setPage(page - 1)} disabled={page <= 1}><Icon name="chevronLeft" /></Button>
+                    <Button aria-label="Siguiente" onClick={() => setPage(page + 1)} disabled={page >= lastPage}><Icon name="chevronRight" /></Button>
+                  </Actions>
+                )}
+              </nav>
+            )}
+          </div>
           {(resource.loading || tryPartial) && <Feedback>Cargando clientes…</Feedback>}
           {resource.error && <Actions><Feedback error={resource.error} /><Button onClick={resource.reload}>Reintentar</Button></Actions>}
           {resource.data && total === 0 && !tryPartial && (
@@ -232,48 +313,7 @@ export default function Clientes() {
               ) : hasFilters && <p>Revisá la búsqueda o probá con otros filtros.</p>}
             </div>
           )}
-          {resource.data && total > 0 && (
-            <>
-              <div className={styles.tableFrame}>
-                <table aria-label="Resultados de clientes" className={styles.clientTable}>
-                  <thead><tr><th scope="col">Cliente</th><th scope="col">Estadía actual</th><th scope="col">Salida prevista</th></tr></thead>
-                  <tbody>
-                    {resource.data.clientes.map((guest) => {
-                      const isStaying = Boolean(guest.activo && guest.habitacion_id);
-                      return (
-                        <tr
-                          key={guest.id}
-                          data-dni-match={Boolean(filters.dni && normalizeDni(filters.dni) === normalizeDni(guest.dni))}
-                          onClick={(event) => openGuest(guest, event.currentTarget.querySelector('button'))}
-                        >
-                          <th scope="row">
-                            <button type="button" className={styles.clientName} aria-describedby={`client-dni-${guest.id}`}>
-                              {guest.nombre} {guest.apellido}
-                            </button>
-                            <span id={`client-dni-${guest.id}`} className={styles.secondary}>{guest.dni ? `DNI ${guest.dni}` : 'Sin DNI registrado'}</span>
-                          </th>
-                          <td>
-                            <span className={isStaying ? styles.occupied : styles.secondary}>{isStaying ? 'Hospedado' : 'Sin estadía activa'}</span>
-                            {isStaying && guest.habitacion_numero != null && <span className={styles.roomNumber}>Habitación {guest.habitacion_numero}</span>}
-                          </td>
-                          <td>{isStaying ? (guest.hospedaje_hasta ? formatDate(guest.hospedaje_hasta) : 'Sin fecha') : '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <nav className={styles.pagination} aria-label="Páginas de clientes">
-                <span>{total} {total === 1 ? 'cliente' : 'clientes'}{lastPage > 1 && ` · Página ${page} de ${lastPage}`}</span>
-                {lastPage > 1 && (
-                  <Actions>
-                    <Button onClick={() => setPage(page - 1)} disabled={page <= 1}>Anterior</Button>
-                    <Button onClick={() => setPage(page + 1)} disabled={page >= lastPage}>Siguiente</Button>
-                  </Actions>
-                )}
-              </nav>
-            </>
-          )}
+          {total > 0 && <ClientTable guests={resource.data.clientes} dni={filters.dni} onOpen={openGuest} />}
         </section>
       </div>
       {selectedGuest && (

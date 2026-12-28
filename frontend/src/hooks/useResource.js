@@ -6,6 +6,7 @@ export function useResource(path, { refreshMs, timeoutMs, validate } = {}) {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
+    if (path === null) return;
     const controller = new AbortController();
     const signal = timeoutMs
       ? AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)])

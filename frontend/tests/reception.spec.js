@@ -116,7 +116,7 @@ test('Inicio deja terminar el reintento al llegar el momento de la actualizació
   expect(requests).toBe(2);
 });
 
-test('Inicio muestra los accesos antes de una agenda agrupada por fecha prevista', async ({ page }) => {
+test('Inicio deja una única navegación y despliega la agenda agrupada por fecha prevista', async ({ page }) => {
   const dates = ['2026-12-13', '2026-12-11', '2026-12-12', '2026-12-11', '2026-12-13', '2026-12-12', '2026-12-11', '2026-12-13', null];
   await page.clock.install({ time: new Date(2026, 11, 11, 12) });
   await page.setViewportSize({ width: 900, height: 550 });
@@ -126,17 +126,16 @@ test('Inicio muestra los accesos antes de una agenda agrupada por fecha prevista
   })) }));
 
   await page.goto('/');
-  const rooms = page.getByRole('region', { name: 'Habitaciones de ambos pisos' });
-  const shortcuts = page.getByRole('navigation', { name: 'Accesos de recepción' });
-  const checkIn = shortcuts.getByRole('link', { name: /Registrar ingreso/ });
-  const checkOut = shortcuts.getByRole('link', { name: /Registrar salida/ });
-  await expect(checkIn).toBeInViewport({ ratio: 1 });
-  await expect(checkOut).toBeInViewport({ ratio: 1 });
-  await rooms.getByRole('link', { name: /En mantenimiento/ }).focus();
-  await page.keyboard.press('Tab');
-  await expect(checkIn).toBeFocused();
-
-  const groups = page.getByRole('region', { name: 'Agenda de salidas' }).getByRole('list');
+  await expect(page.getByRole('navigation', { name: 'Accesos de recepción' })).toHaveCount(0);
+  const navigation = page.getByRole('navigation', { name: 'Navegación principal' });
+  await expect(navigation.getByRole('link', { name: 'Estadía' })).toBeInViewport({ ratio: 1 });
+  const agenda = page.getByRole('region', { name: 'Agenda de salidas' });
+  const groups = agenda.getByRole('list');
+  await expect(groups).toHaveCount(1);
+  await expect(groups.getByRole('listitem')).toHaveCount(3);
+  const expand = agenda.getByRole('button', { name: 'Ver todas (9)', exact: true });
+  await expand.focus();
+  await page.keyboard.press('Enter');
   await expect(groups).toHaveCount(4);
   await expect(groups.nth(0)).toHaveAccessibleName('Hoy 11/12/2026');
   await expect(groups.nth(0).getByRole('listitem')).toHaveCount(3);
@@ -177,7 +176,8 @@ test('Inicio permite cargar y consultar fechas pactadas por empresa', async ({ p
   await calendar.getByRole('button', { name: 'Semana siguiente' }).click();
   await expect(calendar.getByText('No hay períodos pactados para este día.')).toBeVisible();
   await page.reload();
-  await expect(calendar.getByText('PETROLERA DE PRUEBA')).toBeVisible();
+  const period = calendar.getByRole('listitem').filter({ hasText: 'Habitaciones 01, 11' });
+  await expect(period.getByText('PETROLERA DE PRUEBA')).toBeVisible();
 
   await calendar.getByRole('button', { name: /16 de abril, 0 habitaciones pactadas/ }).click();
   await expect(calendar.getByText('Salida pactada')).toBeVisible();
@@ -320,10 +320,9 @@ test('recepción desde el plano, historial y cierre masivo con confirmación', a
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Inicio', level: 1 })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Habitaciones de ambos pisos' })).toContainText('18 habitaciones');
-  await page.getByRole('link', { name: 'Registrar ingreso Estadía · Check-in' }).click();
+  await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Estadía' }).click();
   await expect(page.getByRole('button', { name: 'Check-in', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Inicio' }).click();
-  await page.getByRole('link', { name: 'Registrar salida Estadía · Check-out' }).click();
+  await page.getByRole('button', { name: 'Check-out', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Check-out', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Inicio' }).click();
   await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Clientes' }).click();

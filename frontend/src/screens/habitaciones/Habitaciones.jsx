@@ -20,10 +20,10 @@ export default function Habitaciones() {
   const location = useLocation();
   const resource = useResource('/habitaciones', { refreshMs: 60_000 });
   const { data: rooms = [], error, loading, reload } = resource;
-  const [floor, setFloor] = useState(1);
+  const [floor, setFloor] = useState(() => (location.state?.floor === 2 ? 2 : 1));
   const [perspective, setPerspective] = useState(() => window.matchMedia('(min-width: 48em)').matches);
   const [angle, setAngle] = useState('frontal');
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(() => Number.isSafeInteger(location.state?.roomId) ? location.state.roomId : null);
   const [highlightedStatus, setHighlightedStatus] = useState(location.state?.highlightedStatus ?? null);
   const [resetSnapshot, setResetSnapshot] = useState(null);
   const [notice, setNotice] = useState('');

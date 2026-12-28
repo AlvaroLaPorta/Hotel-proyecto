@@ -86,3 +86,51 @@
 }
 .roomChoices label:has(:checked) { border-color: var(--info); background: var(--info-wash); }
 .roomChoices input { inline-size: 1rem; min-block-size: 1rem; margin: 0; }
+
+.arrivals {
+  border-block: 1px solid var(--border);
+  color: var(--info);
+  min-inline-size: 0;
+}
+
+.arrivals summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .6rem;
+  padding: .68rem .4rem;
+  cursor: pointer;
+}
+
+.arrivals summary span { margin-inline-start: auto; font-size: .9rem; font-weight: 600; }
+.arrivals summary [data-warning] { color: var(--accent); }
+.arrivals[open] summary svg { transform: rotate(90deg); }
+.arrivals summary:hover, .arrivalList a:hover { background: var(--surface-hover); }
+.arrivals svg { flex: none; width: 1.15rem; }
+.arrivalList { list-style: none; }
+
+.arrivalList a, .arrivalList li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 1.25rem;
+  align-items: center;
+  gap: .45rem;
+  padding: .6rem .4rem;
+  border-block-start: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  color: var(--info);
+}
+
+.arrivalList strong { display: block; }
+.arrivalList [dir] { color: var(--muted); font-size: .86rem; }
+.arrivalState { color: var(--accent); font-size: .9rem; font-weight: 600; }
+.arrivalState[data-state='available'] { color: var(--status-available); }
+.arrivalState[data-state='cleaning'] { color: var(--status-cleaning); }
+.arrivalState:is([data-state='maintenance'], [data-state='otherCompany']) { color: var(--danger); }
+.retryArrivals { display: grid; gap: .5rem; justify-items: start; margin-block-end: .75rem; }
+.noArrivals { color: var(--muted); font-size: .93rem; }
+.arrivals + .daily { border: 0; padding-block-start: 0; }
+
+@media (max-width: 34em) {
+  .arrivals summary strong { width: 100%; }
+  .arrivals summary span { margin-inline-start: 0; margin-inline-end: auto; }
+}

@@ -4,24 +4,15 @@ import Icon from '../../components/Icon';
 import { Actions, Button, Confirmation, Feedback, Field, Modal } from '../../components/UI';
 import { useAction } from '../../hooks/useAction';
 import { useResource } from '../../hooks/useResource';
-import { formatDate, isCalendarDate, localDateISO } from '../../utils/dates';
+import { formatDate, isCalendarDate } from '../../utils/dates';
 import { roomName, roomNumber, roomStatus } from '../habitaciones/roomStatus';
 import CompanyDirectory from './CompanyDirectory';
+import { calendarDate, moveDay, useContractWeek } from './useContractWeek';
 import styles from './ContractCalendar.module.css';
 
 const weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const dayLabel = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
 const weekLabel = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
-
-function calendarDate(value) {
-  return new Date(`${value}T12:00:00`);
-}
-
-function moveDay(date, days) {
-  const next = calendarDate(date);
-  next.setDate(next.getDate() + days);
-  return localDateISO(next);
-}
 
 function staysOn(period, date) {
   return period.desde <= date && date < period.hasta;
@@ -100,42 +91,46 @@ function PeriodRemoval({ period, onClose, onRemoved }) {
   );
 }
 
-export default function ContractCalendar({ className, rooms }) {
-  const today = localDateISO();
-  const [date, setDate] = useState(today);
+export default function ContractCalendar({ className, rooms, today, currentWeek, onContractsChanged, children }) {
+  const [pickedDate, setDate] = useState(null);
+  const date = pickedDate ?? today;
   const [editor, setEditor] = useState(null);
   const [removal, setRemoval] = useState(null);
   const [showCompanies, setShowCompanies] = useState(false);
   const [notice, setNotice] = useState('');
   const heading = useRef(null);
-  const monday = moveDay(date, -((calendarDate(date).getDay() + 6) % 7));
+  const periods = useContractWeek(date, currentWeek);
+  const { monday } = periods;
   const days = weekdays.map((label, index) => ({ label, value: moveDay(monday, index) }))
     .filter(({ value }) => isCalendarDate(value));
   const sunday = days.at(-1).value;
   const previousWeek = moveDay(date, -7);
   const nextWeek = moveDay(date, 7);
-  const path = `/calendario-contratos?${new URLSearchParams({ desde: monday, hasta: sunday })}`;
-  const periods = useResource(path, { timeoutMs: 10_000, validate: Array.isArray });
   const companies = useResource('/empresas', { timeoutMs: 10_000, validate: Array.isArray });
   const selected = periods.data?.filter((period) => period.desde <= date && date <= period.hasta);
   const contractRooms = rooms?.filter((room) => Number.isSafeInteger(room.id) && roomStatus(room) !== 'special') ?? [];
 
   function selectDay(value) {
-    setDate(value);
+    setDate(value === today ? null : value);
     setNotice('');
+  }
+
+  function refreshContracts() {
+    if (periods !== currentWeek) periods.reload();
+    onContractsChanged();
   }
 
   function saved(period) {
     setEditor(null);
     if (date < period.desde || date > period.hasta) setDate(period.desde);
     setNotice('Período guardado.');
-    periods.reload();
+    refreshContracts();
   }
 
   function removed() {
     setRemoval(null);
     setNotice('Período quitado del calendario.');
-    periods.reload();
+    refreshContracts();
     requestAnimationFrame(() => heading.current?.focus());
   }
 
@@ -181,6 +176,7 @@ export default function ContractCalendar({ className, rooms }) {
         })}
       </div>
       <p className={styles.hint}>Habitaciones pactadas por noche</p>
+      {children}
       <Feedback>{notice}</Feedback>
       {periods.loading && <Feedback>Cargando el calendario…</Feedback>}
       {periods.error && (
@@ -220,7 +216,7 @@ export default function ContractCalendar({ className, rooms }) {
       {removal && <PeriodRemoval period={removal} onRemoved={removed} onClose={() => setRemoval(null)} />}
       {showCompanies && <CompanyDirectory resource={companies} onClose={() => setShowCompanies(false)} onSaved={() => {
         companies.reload();
-        periods.reload();
+        refreshContracts();
       }} />}
     </section>
   );

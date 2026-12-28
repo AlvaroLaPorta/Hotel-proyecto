@@ -7,7 +7,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './tests',
   outputDir: './test-results/browser',
-  testMatch: ['reception.spec.js', 'inicio.spec.js', 'companion.spec.js'],
+  testMatch: ['reception.spec.js', 'inicio.spec.js', 'clientes.spec.js', 'companion.spec.js'],
   workers: 1,
   use: {
     baseURL,

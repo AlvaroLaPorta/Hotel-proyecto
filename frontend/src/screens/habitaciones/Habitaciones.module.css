@@ -211,6 +211,10 @@
   transform: perspective(90rem) rotateX(0deg) rotateZ(0deg);
 }
 
+/* Con la perspectiva, el fondo puede interceptar clics a la misma profundidad que las habitaciones. */
+.planDeck[data-perspective="true"] { pointer-events: none; }
+.planDeck[data-perspective="true"] .room { pointer-events: auto; }
+
 .planDeck[data-perspective="true"][data-angle="frontal"] {
   transform: perspective(76rem) rotateX(27deg) rotateZ(-1.3deg);
 }
