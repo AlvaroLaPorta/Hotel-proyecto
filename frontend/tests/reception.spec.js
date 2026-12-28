@@ -707,6 +707,11 @@ test('el plano resalta estados, localiza habitaciones y permite editar la ficha 
   await expect(details.getByRole('heading', { name: 'Habitación 17' })).toBeVisible();
   await view.getByRole('button', { name: 'Maqueta 3D' }).click();
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
+  const angles = page.getByRole('group', { name: 'Ángulo de la maqueta 3D' });
+  await angles.getByRole('button', { name: 'Isométrica' }).click();
+  await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-angle', 'isometric');
+  await angles.getByRole('button', { name: 'Frontal' }).click();
+  await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-angle', 'frontal');
   await expect(floor.getByRole('button')).toHaveCount(10);
 });
 
