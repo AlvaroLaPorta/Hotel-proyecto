@@ -9,7 +9,7 @@
   - `build.win.signExecutable: false` en `package.json` (clave vigente en `electron-builder` 26.18.1 en reemplazo de `signAndEditExecutable`).
 - El paquete a validar es **Hotel-Karim-1.1.0-Windows-x64.zip**, generado en `electron/installer-output/entrega-1.1.0-win-x64/`. Contiene únicamente `setup_HotelKarim.exe` y `guia-recepcion.txt`. Evitá el instalador suelto de la carpeta superior (`electron/installer-output/setup_HotelKarim.exe`) y el candidato anterior RC2; no reutilices las sumas SHA-256 de RC2.
 - En Windows x64 pasaron **45 pruebas Node**, **24 pruebas E2E en Chromium** y **1 prueba de Electron**. Se verificó que `resources/frontend` coincide 12/12 por SHA-256 con `frontend/dist`, que `resources/app.asar` contiene el backend y `electron/main.js`, y que no hay bases de datos ni respaldos dentro del paquete. El instalador y el ejecutable no llevan firma digital (`NotSigned`).
-- En Windows x64 pasaron las pruebas automatizadas y las validaciones manuales de Perfil A (instalación limpia y operación sin red), Perfil B (actualización), cierre/reapertura, respaldo, diagnóstico (`evaluar-tablas.js`, código `0`) y recuperación. [PENDIENTE] Decisión del responsable sobre la firma digital (`NotSigned`) y aprobación final de entrega.
+- En Windows x64 pasaron las pruebas automatizadas y las validaciones manuales de Perfil A (instalación limpia y operación sin red), Perfil B (actualización), cierre/reapertura, respaldo, diagnóstico (`evaluar-tablas.js`, código `0`) y recuperación. El responsable aprobó la entrega sin firma digital (`NotSigned`).
 
 ## 1. Identificar los archivos
 
@@ -106,6 +106,6 @@ Registrá resultados sin nombres de huéspedes, documentos, rutas personales, ba
 | Cierre, puerto, preferencias y reapertura | Aprobado | Verificados liberación del puerto `5000` al cerrar, reapertura y persistencia de texto grande, ocupación, contratos e historial. |
 | Perfil B, actualización e historial | Aprobado | Validada actualización sobre instalación previa conservando historial y ocupación sin duplicados. |
 | Exportación, diagnóstico y recuperación | Aprobado | Respaldo exportado, diagnóstico con `scripts/evaluar-tablas.js` con código `0` y recuperación verificada. |
-| Decisión del responsable sobre firma y entrega | [PENDIENTE] | Falta definir si se entrega el binario `NotSigned` o si se firma digitalmente antes de distribuir al hotel. |
+| Decisión del responsable sobre firma y entrega | Aprobado (sin firma) | El responsable aprobó entregar el instalador `NotSigned` (uso interno del hotel; en SmartScreen elegir «Más información» → «Ejecutar de todas formas»). |
 
-**Dictamen [PENDIENTE] de firma/entrega.** Todas las pruebas técnicas (automatizadas y manuales en Perfil A, Perfil B, diagnóstico y recuperación) fueron aprobadas en Windows 10 Pro x64. Solo resta la decisión final del responsable sobre la firma digital del instalador antes de entregar al hotel únicamente el ZIP de distribución aprobado (`Hotel-Karim-1.1.0-Windows-x64.zip`). No incluir código fuente ni respaldos.
+**Dictamen: Aprobado para entrega.** Todas las pruebas técnicas (automatizadas y manuales en Perfil A, Perfil B, diagnóstico y recuperación) fueron aprobadas en Windows 10 Pro x64 y se autorizó la distribución sin firma digital. Entregar al hotel únicamente el ZIP de distribución aprobado (`Hotel-Karim-1.1.0-Windows-x64.zip`). No incluir código fuente ni respaldos.
