@@ -89,6 +89,8 @@ Desde Configuración podés crear una copia completa de SQLite en `RESPALDOS`, j
 
 Antes de actualizar, conservá una copia. Al abrir una base compatible se agregan la versión y el estado de archivo de cada cliente, y se identifican los espacios internos por su número inicial (2 y 4) una sola vez. Renumerarlos después no altera su uso. Para ensayar una recuperación, copiá el respaldo a una carpeta vacía, apuntá `HOTEL_DB_PATH` a ese duplicado y ejecutá la aplicación desde el proyecto. Verificá ocupación e historial antes de sustituir una base. No sobrescribas una base abierta ni mezcles archivos auxiliares de distintas copias.
 
+Para evaluar una copia cerrada sin iniciar la aplicación, ejecutá `node scripts/evaluar-tablas.js "ruta/a/copia.db"`. La [evaluación de tablas](docs/evaluacion-tablas.md) describe los controles, los códigos de salida y los límites del diagnóstico.
+
 Electron conserva el perfil correspondiente al nombre Hotel Karim y al origen `http://127.0.0.1:5000`. El tamaño de texto elegido en Configuración se aplica a toda la aplicación y se guarda en ese perfil. [Rutas de perfil de Electron](https://www.electronjs.org/docs/latest/api/app#getpathname)
 
 Los archivos `archive/index.html` y `archive/hotel_plano.py` contienen prototipos independientes con datos de demostración.
@@ -109,6 +111,8 @@ La suite de API cubre asignaciones simultáneas, grupos, mantenimiento, check-ou
 
 ## Empaquetado para Windows x64
 
+Junto con el instalador, entregá la [guía de recepción](docs/guia-recepcion.txt) para instalación, check-in, salidas, limpieza y respaldos.
+
 Desde PowerShell, instalá las dependencias con `npm.cmd ci` y `npm.cmd ci --prefix frontend`. Después ejecutá:
 
 ```powershell
@@ -118,6 +122,8 @@ npm.cmd run dist
 El comando compila el frontend y genera el instalador en `electron/installer-output/setup_HotelKarim.exe`. El identificador `com.hotelkarim.app` y el modo de instalación por usuario coinciden con la versión anterior.
 
 ### Validación en Windows nativo
+
+Para continuar la entrega de 1.1.0 RC2, usá el [traspaso a Windows](docs/continuar-windows.md). Identifica el instalador exacto por SHA-256 y contiene los casos de prueba y el acta de aceptación.
 
 1. En un usuario descartable, instalá la versión anterior y registrá huéspedes de prueba con estadías activas y cerradas. Cerrá la aplicación y respaldá el directorio de datos.
 2. Instalá la versión nueva en ese mismo usuario. Abrí Hotel Karim desde el acceso directo y verificá que se recuperen el historial, la ocupación y el perfil.

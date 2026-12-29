@@ -15,13 +15,23 @@ test('el ingreso espera la búsqueda del acompañante y exige revisar un nombre 
   }, { times: 1 });
   await page.goto('/recepcion');
   await page.getByLabel('DNI del titular').fill(holder.dni);
-  await page.getByLabel('El titular se hospeda').uncheck();
   await page.getByLabel('Salida prevista').fill(await page.getByLabel('Entrada').inputValue());
   await page.getByRole('combobox', { name: 'Habitación' }).selectOption({ index: 1 });
+  const summary = page.getByRole('region', { name: 'Resumen del ingreso' });
+  await expect(summary).toContainText('Huéspedes (1) · Laura Sol');
+  await page.getByLabel('Entrada').fill('2025-03-02');
+  await expect(summary).toContainText('Entrada 02/03/2025');
+  await page.getByLabel('El titular se hospeda').uncheck();
+  await expect(summary).toBeHidden();
   const companion = page.getByRole('group', { name: 'Huésped 1', exact: true });
+  const confirm = page.getByRole('button', { name: 'Confirmar check-in' });
+  await companion.getByLabel('DNI').fill('99.111.001');
+  await expect(companion.getByRole('alert')).toContainText('titular');
+  await expect(confirm).toBeDisabled();
+  await expect(summary).toBeHidden();
+  await companion.getByLabel('DNI').clear();
   await companion.getByLabel('Nombre').fill('Lucía');
   await companion.getByLabel('Apellido').fill('Paz');
-  const confirm = page.getByRole('button', { name: 'Confirmar check-in' });
   await expect(confirm).toBeDisabled();
   const pending = page.waitForRequest('**/api/clientes?dni=99111002&*');
   await companion.getByLabel('DNI').fill(guest.dni);
@@ -38,6 +48,11 @@ test('el ingreso espera la búsqueda del acompañante y exige revisar un nombre 
   await expect(companion).toContainText('Lucía Paz');
   await expect(confirm).toBeDisabled();
   await companion.getByRole('checkbox', { name: /María Paz/ }).check();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(summary).toContainText('Laura Sol (no se hospeda)');
+  await expect(summary).toContainText('Huéspedes (1) · María Paz');
+  expect(await summary.evaluate((element) => element.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+  await expect(summary).not.toContainText('Lucía Paz');
   // No ocupar una habitación utilizada por otros recorridos de recepción.
   await page.route('**/api/checkin-grupal', (route) => route.fulfill({ json: { numero: 1, cantidad_huespedes: 1 } }));
   const arrival = page.waitForRequest('**/api/checkin-grupal');

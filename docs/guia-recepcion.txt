@@ -1,0 +1,55 @@
+HOTEL KARIM  |  Guía de recepción
+Windows de 64 bits
+
+ANTES DE INSTALAR
+
+Si ya usás Hotel Karim, creá una copia de seguridad y guardala en otra
+unidad antes de actualizar. Si tu versión no permite crearla, pedí ayuda
+para respaldar la base antes de continuar.
+
+Cerrá Hotel Karim y abrí setup_HotelKarim.exe con el usuario habitual
+de Windows. Seguí las instrucciones y abrí el acceso directo del escritorio.
+Si actualizaste, compará la ocupación y el historial con los del turno
+anterior. Si faltan datos, cerrá la aplicación y pedí asistencia antes
+de registrar movimientos. Conservá el respaldo original.
+
+AL INICIAR EL TURNO
+
+En Inicio, revisá las salidas de hoy y las habitaciones con llegadas
+previstas. Un contrato en el calendario no registra el ingreso.
+En Configuración podés ajustar el tamaño de texto.
+
+REGISTRAR UN INGRESO
+
+1. En Estadía, elegí Check-in. Buscá el DNI del titular. Si todavía
+   no tiene ficha, elegí Registrar cliente.
+2. Indicá la entrada, la salida prevista y cuántas personas se alojan.
+   Elegí una habitación libre con suficiente lugar.
+3. Si el titular solo hizo la reserva, desmarcá «El titular se hospeda».
+   Completá los datos de quienes van a ocupar la habitación.
+4. Revisá el resumen del ingreso y elegí Confirmar check-in. Esperá
+   el aviso de confirmación. Si se interrumpe la operación, verificá
+   la ficha de la habitación antes de volver a intentarlo.
+
+SALIDAS Y LIMPIEZA
+
+Si alguien se queda más tiempo, ampliá la estadía desde Inicio. Revisá
+los posibles cruces con contratos antes de guardar. La estadía sigue
+activa el día de salida previsto. Si no registrás la salida ni ampliás
+la estadía, se cerrará en la primera consulta a partir del día siguiente.
+
+En Estadía, elegí Check-out. Revisá los nombres antes de confirmar.
+Usá «Check-out de toda la habitación» solo si se retiran todos.
+Al salir el último huésped, la habitación queda pendiente de limpieza.
+Una vez limpia, abrí su ficha en Habitaciones y elegí «Marcar limpieza
+completada». Si está en mantenimiento, seguirá sin poder asignarse.
+
+GUARDAR UNA COPIA DE SEGURIDAD
+
+En Configuración, elegí Crear copia de seguridad. Esperá a que aparezca
+la ubicación en RESPALDOS. Usá «Guardar copia como…» o «Descargar copia»
+y verificá que el archivo .db quede en otra unidad segura. Si quedó en
+Descargas, trasladalo a esa unidad. Contiene datos personales.
+
+Si necesitás recuperar datos, conservá la copia y pedí asistencia.
+No reemplaces la base con la aplicación abierta.

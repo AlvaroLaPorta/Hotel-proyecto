@@ -233,8 +233,8 @@ function checkinGroup(db, data) {
     throw new ApiError('El titular necesita un DNI registrado para hospedarse.');
   }
   const guests = holderStays ? [holder] : [];
-  const usedIds = new Set(holderStays ? [holder.id] : []);
-  const usedDnis = new Set(holderStays && holderDni ? [holderDni] : []);
+  const usedIds = new Set([holder.id]);
+  const usedDnis = new Set(holderDni ? [holderDni] : []);
   for (const companion of companions) {
     if (!companion || typeof companion !== 'object' || Array.isArray(companion)) {
       throw new ApiError('Revisá los datos de los huéspedes');

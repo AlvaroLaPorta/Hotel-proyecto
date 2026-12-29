@@ -656,6 +656,28 @@ test('un traslado confirmado conserva titular, deja dos tramos y una sola salida
   assert.deepEqual(agenda.filter((event) => event.registrada).map((event) => event.habitacion_numero), [11]);
 });
 
+test('un titular que no se hospeda no puede incluirse como acompañante, ni dejar altas parciales', async (t) => {
+  const { request, room, ids, guest, file } = await fixture(t);
+  const holder = (await request('/clientes', 'POST', clientData('99009150'))).data;
+  const group = {
+    titular_id: holder.id, titular_version: holder.version, titular_se_hospeda: false,
+    habitacion_id: ids.get(1), hospedaje_desde: dateOffset(0), hospedaje_hasta: dateOffset(1),
+    huespedes: [clientData('99009149'), { ...holder, cliente_id: holder.id, dni: '99.009.150' }],
+  };
+  const response = await request('/checkin-grupal', 'POST', group);
+  assert.equal(response.status, 400);
+  assert.match(response.data.error, /DNI/);
+  assert.deepEqual(await guest(holder.dni), holder);
+  assert.equal(await guest('99009149'), undefined);
+  assert.equal((await room(1)).disponible, true);
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS total FROM ingresos').get().total, 0);
+  } finally {
+    db.close();
+  }
+});
+
 test('no se sustituye la identidad revisada de un acompañante', async (t) => {
   const { request, room, ids } = await fixture(t);
   const holder = (await request('/clientes', 'POST', clientData('99009151'))).data;

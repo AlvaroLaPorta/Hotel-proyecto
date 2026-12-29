@@ -18,3 +18,20 @@ Objetivo para el personal de recepción de Hotel Karim. Consultar salidas, contr
 - **PR-1**. Validar con las pruebas de unidad, navegador y Electron indicadas arriba. Para la vista previa local en Linux, compilar con `npm run build`, iniciar con `HOTEL_DB_PATH="$(mktemp -d)/hotel.db" npm run server` sobre una base de demostración aislada y comprobar `http://127.0.0.1:5000/api/health`.
 
 Verificación del 28/12/2026 en Linux. Pasaron las 33 pruebas de Node, 22 recorridos de Chromium y la prueba de Electron. Se verificaron Inicio y Clientes en anchos de 320 a 1400 px con texto grande.
+
+## Candidato de entrega para recepción
+
+1. **CI-1**. Antes de confirmar el check-in, mostrar habitación, piso, fechas, titular y personas alojadas. Probar el ingreso con acompañantes nuevos y conocidos, y un titular que no se aloja. Mantener el envío y las reglas de estadía.
+2. **CI-2**. Ejecutar las tres suites con datos temporales, compilar con `npm run dist -- --config.directories.output=electron/installer-output/entrega-1.1.0` y comprobar que el paquete contiene la interfaz actual y excluye bases y respaldos. Adjuntar una guía de recepción. La publicación queda fuera del alcance.
+
+Verificación del candidato 1.1.0 en Linux. Pasaron 40 pruebas de Node, 24 de Chromium y 1 de Electron. El resumen se probó a 320 px y en escritorio. Se comparó la interfaz empaquetada con `frontend/dist` y se revisó el contenido de `app.asar`. [PENDIENTE] Instalación limpia y actualización en Windows x64 según el README.
+
+## Cierre local y traspaso a Windows
+
+- **CI-3**. Evitar que el titular figure como acompañante cuando recepción indica que no se aloja. Probar en la API un DNI con otro formato después de un alta nueva, sin cambios parciales. En Chromium comprobar el bloqueo, su explicación y la corrección. Volver a generar y verificar el paquete.
+- **CI-4**. Entregar al otro agente el candidato exacto, la guía de validación en perfiles descartables y los cambios locales necesarios para reproducirlo. Dejar la aprobación de Windows y la firma [PENDIENTE].
+- **BD-1**. Evaluar por separado las siete tablas, sus claves y las reglas de recepción. Consultar solo agregados en modo de lectura, sin iniciar la aplicación sobre la base a evaluar. Probar bases sintéticas válidas, con anomalías e incompatibles. No migrar ni reparar datos en esta tarea.
+
+**Resultado local de RC2 (28/12/2026).** Este candidato sustituye al primero. Compilado con `npm run dist -- --config.directories.output=electron/installer-output/entrega-1.1.0-rc2` en Linux con Wine temporal. Pasaron 45 pruebas Node, 24 Chromium y 1 Electron. Se cotejaron los archivos extraídos del instalador con la compilación y se comprobó el ZIP. La versión de la aplicación sigue siendo 1.1.0. Ver [traspaso y hashes](../docs/continuar-windows.md).
+
+**BD-1.** Ejecutar `node scripts/evaluar-tablas.js "ruta/a/copia.db"` sobre una copia cerrada y `node --test tests/test-evaluar-tablas.test.js` para las pruebas aisladas. Ver [evaluación y límites](../docs/evaluacion-tablas.md). La base local no tiene fichas de huéspedes. [PENDIENTE] Comparar en Windows la copia de ensayo migrada con la referencia previa.

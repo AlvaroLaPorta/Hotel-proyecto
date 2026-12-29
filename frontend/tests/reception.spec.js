@@ -636,6 +636,11 @@ test('Recepción enlaza el alta con un check-in grupal y registra las salidas', 
   await second.getByLabel('DNI').fill('99002803');
   await second.getByLabel('Nombre').fill('Rita');
   await second.getByLabel('Apellido').fill('Suárez');
+  const summary = page.getByRole('region', { name: 'Resumen del ingreso' });
+  await expect(summary).toContainText('Habitación 5 · Piso 1');
+  await expect(summary).toContainText(departure.split('-').reverse().join('/'));
+  await expect(summary).toContainText('Clara Paz');
+  await expect(summary).toContainText('Rita Suárez');
   await page.getByRole('button', { name: 'Confirmar check-in' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Check-in registrado' })).toContainText('habitación 5 para 2 personas');
 

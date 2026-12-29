@@ -82,7 +82,7 @@
   padding: 0;
 }
 
-.formFields > .lookup, .formFields > :last-child { grid-column: 1 / -1; }
+.formFields > .lookup, .formFields > .summary, .formFields > :last-child { grid-column: 1 / -1; }
 
 .lookup, .panel {
   display: grid;
