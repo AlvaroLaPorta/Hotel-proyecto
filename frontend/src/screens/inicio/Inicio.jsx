@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { Actions, Button, Feedback } from '../../components/UI';
 import { useResource } from '../../hooks/useResource';
@@ -168,6 +168,8 @@ function getArrivals(week, rooms, today) {
 }
 
 export default function Inicio() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const now = new Date();
   const rooms = useResource('/habitaciones', { ...resourceOptions, validate: validRoomList });
   const departures = useResource('/proximas-salidas', { ...resourceOptions, validate: validDepartureList });
@@ -179,6 +181,19 @@ export default function Inicio() {
   const arrivals = getArrivals(currentWeek, rooms, today);
   const [operation, setOperation] = useState(null);
   const [notice, setNotice] = useState(null);
+  const demoConflict = location.state?.demoConflict;
+
+  useEffect(() => {
+    if (!demoConflict?.departure) return;
+    setNotice(null);
+    setOperation({
+      departure: demoConflict.departure,
+      mode: 'extend',
+      initialNewEnd: demoConflict.suggestedDate,
+      demoHint: true,
+    });
+    navigate(location.pathname, { replace: true, state: null });
+  }, [demoConflict, location.pathname, navigate]);
   const departuresState = departures.loading ? 'loading'
     : departures.error ? (departures.data ? 'stale' : 'error') : 'ready';
   const metrics = computeShiftMetrics(rooms.data, departures.data, { today, departuresState, arrivals });
@@ -293,7 +308,15 @@ export default function Inicio() {
           </ContractCalendar>
         </div>
       </div>
-      {operation && <DepartureDialog {...operation} onClose={() => setOperation(null)} onFinished={finished} onRefresh={refreshReception} />}
+      {operation && (
+        <DepartureDialog
+          key={`${operation.mode}-${operation.departure.id}-${operation.initialNewEnd ?? ''}`}
+          {...operation}
+          onClose={() => setOperation(null)}
+          onFinished={finished}
+          onRefresh={refreshReception}
+        />
+      )}
     </div>
   );
 }

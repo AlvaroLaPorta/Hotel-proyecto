@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
 import { Actions, Button, Feedback, Field, PageHeading } from '../../components/UI';
+import { isDemoMode } from '../../demo/config';
 import { useAction } from '../../hooks/useAction';
 import styles from './Configuracion.module.css';
 
@@ -22,10 +23,14 @@ export default function Configuracion({ fontSize, onFontSizeChange }) {
     setExported('');
     await exporting.run(async () => {
       let destination;
+      const suggestedName = copy.filename || copy.descarga.split('/').at(-1);
+      const fileType = copy.demo
+        ? { description: 'Copia demo en JSON', accept: { 'application/json': ['.json'] } }
+        : { description: 'Copia de SQLite', accept: { 'application/octet-stream': ['.db'] } };
       try {
         destination = await window.showSaveFilePicker({
-          suggestedName: copy.descarga.split('/').at(-1),
-          types: [{ description: 'Copia de SQLite', accept: { 'application/octet-stream': ['.db'] } }],
+          suggestedName,
+          types: [fileType],
         });
       } catch (error) {
         if (error.name === 'AbortError') return;
@@ -57,7 +62,10 @@ export default function Configuracion({ fontSize, onFontSizeChange }) {
       </section>
       <section className={styles.panel} aria-labelledby="backup-heading">
         <h2 id="backup-heading">Copia de seguridad</h2>
-        <p>La copia se guarda en la carpeta RESPALDOS junto a la base de datos.</p>
+        <p>{isDemoMode
+          ? 'En esta demo web la copia se genera en el navegador en formato JSON con los datos ficticios actuales.'
+          : 'La copia se guarda en la carpeta RESPALDOS junto a la base de datos.'}
+        </p>
         <Actions>
           <Button variant="primary" onClick={createBackup} disabled={backup.busy || exporting.busy}>
             {backup.busy ? 'Creando copia…' : 'Crear copia de seguridad'}
@@ -66,14 +74,17 @@ export default function Configuracion({ fontSize, onFontSizeChange }) {
         <Feedback error={backup.error || exporting.error} />
         {copy && <>
           <Feedback>Copia creada en: <strong>{copy.ruta}</strong></Feedback>
-          <p>Guardá esta copia en otra unidad segura. Contiene datos personales de huéspedes.</p>
+          <p>{copy.demo
+            ? 'Esta exportación contiene únicamente datos ficticios almacenados en tu navegador.'
+            : 'Guardá esta copia en otra unidad segura. Contiene datos personales de huéspedes.'}
+          </p>
           <Actions>
             {window.showSaveFilePicker && (
               <Button onClick={exportBackup} disabled={exporting.busy}>
                 {exporting.busy ? 'Exportando…' : 'Guardar copia como…'}
               </Button>
             )}
-            <a href={copy.descarga} download>Descargar copia</a>
+            <a href={copy.descarga} download={copy.filename || true}>Descargar copia</a>
           </Actions>
           {exported && <Feedback>Copia exportada: <strong>{exported}</strong></Feedback>}
         </>}

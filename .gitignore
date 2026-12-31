@@ -5,6 +5,7 @@ __pycache__/
 *.py[cod]
 build/
 dist/
+dist-demo/
 electron/build-temp/
 electron/installer-output/
 *.exe

@@ -7,8 +7,12 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:demo": "vite --mode demo",
     "build": "vite build",
+    "build:demo": "vite build --mode demo",
+    "preview:demo": "vite preview --mode demo",
     "test:e2e": "playwright test",
+    "test:demo": "playwright test --config playwright.demo.config.js",
     "test:electron": "playwright test --config playwright.electron.config.js"
   },
   "dependencies": {

@@ -1,3 +1,13 @@
+.demoFrame {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-block-size: 100vh;
+}
+
+.demoFrame .shell {
+  min-block-size: 0;
+}
+
 .shell {
   min-block-size: 100vh;
 }

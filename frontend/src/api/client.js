@@ -1,4 +1,16 @@
+let demoRequestLoader;
+
+async function requestDemo(path, options) {
+  demoRequestLoader ??= import('../demo/router').then((module) => module.demoRequest);
+  const demoRequest = await demoRequestLoader;
+  return demoRequest(path, options);
+}
+
 export async function request(path, { method = 'GET', body, signal } = {}) {
+  if (import.meta.env.VITE_DEMO_MODE === 'true') {
+    return requestDemo(path, { method, body, signal });
+  }
+
   const response = await fetch(`/api${path}`, {
     method,
     signal,

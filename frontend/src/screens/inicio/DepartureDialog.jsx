@@ -7,9 +7,9 @@ import { formatDate } from '../../utils/dates';
 import { roomNumber } from '../habitaciones/roomStatus';
 import styles from './Inicio.module.css';
 
-export default function DepartureDialog({ departure, mode, onClose, onFinished, onRefresh }) {
+export default function DepartureDialog({ departure, mode, initialNewEnd = '', demoHint = false, onClose, onFinished, onRefresh }) {
   const action = useAction();
-  const [newEnd, setNewEnd] = useState('');
+  const [newEnd, setNewEnd] = useState(initialNewEnd);
   const [overlap, setOverlap] = useState(null);
   const room = roomNumber({ numero: departure.habitacion_numero });
   const { id, nombre, apellido, entrada, fecha, habitacion_id, version } = departure;
@@ -63,6 +63,11 @@ export default function DepartureDialog({ departure, mode, onClose, onFinished, 
             action.clearError();
           }} />
         </Field>
+        {demoHint && !overlap && (
+          <Feedback>
+            Escenario guiado: esta fecha se superpone con un contrato de la Habitación {room}. Presioná «Guardar ampliación» para probar la detección de conflicto y la confirmación humana.
+          </Feedback>
+        )}
         {overlap && (
           <div className={styles.conflict} role="alert">
             <strong>La ampliación se cruza con un contrato de esta habitación.</strong>
