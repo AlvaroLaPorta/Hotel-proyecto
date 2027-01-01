@@ -716,16 +716,43 @@ test('el plano resalta estados, localiza habitaciones y permite editar la ficha 
   await expect(details.getByRole('heading', { name: 'Habitación 17' })).toBeFocused();
 
   const view = page.getByRole('group', { name: 'Vista del plano' });
-  await expect(view.getByRole('button', { name: 'Maqueta 2.5D' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(view.getByRole('button', { name: 'Maqueta 3D' })).toHaveAttribute('aria-pressed', 'true');
   await view.getByRole('button', { name: 'Planta' }).click();
   const floor = page.getByRole('region', { name: 'Plano del piso 2' });
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'false');
   await expect(room(page, 17)).toHaveAttribute('aria-pressed', 'true');
   await expect(details.getByRole('heading', { name: 'Habitación 17' })).toBeVisible();
-  await view.getByRole('button', { name: 'Maqueta 2.5D' }).click();
+  await view.getByRole('button', { name: 'Maqueta 3D' }).click();
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
-  await expect(page.getByRole('group', { name: 'Ángulo de la maqueta 3D' })).toHaveCount(0);
   await expect(floor.getByRole('button')).toHaveCount(10);
+});
+
+test('Maqueta 3D controla cámara, modo Ver 2 pisos y conserva Isométrica al volver de Planta', async ({ page }) => {
+  await page.goto('/habitaciones');
+  const details = page.locator('#room-details');
+  const view = page.getByRole('group', { name: 'Vista del plano' });
+  const camera = page.getByRole('group', { name: 'Cámara de la maqueta 3D' });
+
+  await expect(camera.getByRole('button', { name: 'Isométrica' })).toHaveAttribute('aria-pressed', 'true');
+  await camera.getByRole('button', { name: 'Cenital' }).click();
+  await expect(camera.getByRole('button', { name: 'Cenital' })).toHaveAttribute('aria-pressed', 'true');
+
+  // Regresión: volver de Planta 2D después de usar Cenital mantiene Isométrica (sin replay obsoleto)
+  await view.getByRole('button', { name: 'Planta' }).click();
+  await view.getByRole('button', { name: 'Maqueta 3D' }).click();
+  await expect(camera.getByRole('button', { name: 'Isométrica' })).toHaveAttribute('aria-pressed', 'true');
+
+  // Modo Ver 2 pisos (vista explotada con 20 unidades interactivas, PA arriba y PB abajo)
+  await page.getByRole('button', { name: 'Ver 2 pisos' }).click();
+  const bothFloors = page.getByRole('region', { name: 'Plano de ambos pisos' });
+  await expect(bothFloors.getByRole('button')).toHaveCount(20);
+  await room(page, 11).click();
+  await expect(details.getByRole('heading', { name: 'Habitación 11' })).toBeFocused();
+  await room(page, 1).click();
+  await expect(details.getByRole('heading', { name: 'Habitación 01' })).toBeFocused();
+  await camera.getByRole('button', { name: 'Restablecer' }).click();
+  await page.getByRole('button', { name: 'Piso 2' }).click();
+  await expect(page.getByRole('region', { name: 'Plano del piso 2' }).getByRole('button')).toHaveCount(10);
 });
 
 test('Habitaciones muestra señales operativas de hoy, filtros rápidos y tooltip por foco', async ({ page, request }) => {
@@ -772,12 +799,12 @@ test('Habitaciones muestra señales operativas de hoy, filtros rápidos y toolti
     await page.goto('/habitaciones');
     const floor = page.getByRole('region', { name: 'Plano del piso 1' });
     await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
-    // Accesibilidad: label del buscador oculto visualmente y <svg> no usa role="img" sobre controles interactivos
+    // Accesibilidad: label del buscador oculto visualmente y canvas 3D acompañado por botones HTML nativos
     const searchLabelBox = await page.locator('label[for="room-search"]').boundingBox();
     expect(searchLabelBox && searchLabelBox.width <= 1).toBe(true);
-    await expect(floor.locator('svg')).not.toHaveAttribute('role', 'img');
+    await expect(floor.locator('canvas')).toBeVisible();
 
-    // En Maqueta 2.5D se ven estado textual y empresa al mismo tiempo, sin colisión con píldoras de recambio
+    // En Maqueta 3D se ven estado textual y empresa al mismo tiempo, sin colisión con píldoras de recambio
     const turnoverRoom = room(page, roomTurnover.numero);
     await expect(turnoverRoom.locator('[data-room-status="true"]')).toHaveText('Ocup.');
     await expect(turnoverRoom.locator('[data-room-subtitle="true"]')).toContainText('PETRO');
@@ -817,7 +844,7 @@ test('Habitaciones muestra señales operativas de hoy, filtros rápidos y toolti
     await expect(tooltip).toContainText(arrName);
     await expect(tooltip).toContainText('Llega hoy por contrato: Tecpetrol');
 
-    // Sin scroll horizontal en escritorio en Maqueta 2.5D y Planta, y sin colisión en Planta 2D
+    // Sin scroll horizontal en escritorio en Maqueta 3D y Planta, y sin colisión en Planta 2D
     expect(await floor.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await page.getByRole('group', { name: 'Vista del plano' }).getByRole('button', { name: 'Planta' }).click();
     await expect(floor.locator('svg')).not.toHaveAttribute('role', 'img');
@@ -866,10 +893,61 @@ test('Habitaciones muestra el piso completo en una pantalla angosta', async ({ p
   await expect(details.getByRole('heading')).toBeFocused();
   await expect(details).toContainText('Sala de Termotanque');
 
-  await view.getByRole('button', { name: 'Maqueta 2.5D' }).click();
+  await view.getByRole('button', { name: 'Maqueta 3D' }).click();
   await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'true');
   await plant.click();
   await expect(room(page, 4)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Habitaciones hace fallback automático a Planta 2D cuando WebGL no está disponible', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    const orig = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+      return orig.call(this, type, ...args);
+    };
+  });
+
+  await page.goto('/habitaciones');
+  const floor = page.getByRole('region', { name: 'Plano del piso 1' });
+  await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'false');
+  await expect(floor.getByRole('button')).toHaveCount(10);
+  await expect(page.getByRole('group', { name: 'Vista del plano' }).getByRole('button', { name: 'Maqueta 3D' })).toBeDisabled();
+  await room(page, 1).click();
+  await expect(page.locator('#room-details').getByRole('heading', { name: 'Habitación 01' })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('Habitaciones respeta prefers-reduced-motion, arrastre manual y recupera ante pérdida de contexto WebGL', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/habitaciones');
+
+  const floor = page.getByRole('region', { name: 'Plano del piso 1' });
+  const canvas = floor.locator('canvas');
+  await expect(canvas).toBeVisible();
+
+  // Arrastrar sobre el canvas para orbitar y pulsar Cenital bajo reduced-motion
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.28, { steps: 4 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Cenital' }).click();
+  await expect(floor.getByRole('button')).toHaveCount(10);
+
+  // Simular pérdida inesperada de contexto WebGL en ejecución → fallback limpio a Planta 2D con aviso
+  await canvas.evaluate((el) => {
+    el.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  });
+  await expect(floor.locator('[data-perspective]')).toHaveAttribute('data-perspective', 'false');
+  await expect(page.getByRole('status').filter({ hasText: 'WebGL no está disponible' })).toBeVisible();
+  await expect(floor.getByRole('button')).toHaveCount(10);
+  expect(errors).toEqual([]);
 });
 
 test('Configuración conserva el tamaño de texto', async ({ page }) => {

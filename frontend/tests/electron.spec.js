@@ -79,6 +79,7 @@ test('Electron usa el tema claro, conserva el perfil previo y libera el proceso 
     expect(await reopened.evaluate((keys) => Object.fromEntries(keys.map((key) => [key, localStorage.getItem(key)])), Object.keys(legacyPreferences))).toEqual(legacyPreferences);
     await reopened.getByRole('navigation', { name: 'Navegación principal' }).getByRole('link', { name: 'Habitaciones' }).click();
     await expect(reopened.getByRole('button', { name: /^Habitación 01 Disponible/ })).toBeVisible();
+    await expect(reopened.locator('#floor-plan [data-perspective]')).toHaveAttribute('data-perspective', /^(true|false)$/);
     await reopened.reload();
     expect(await reopened.locator('html').evaluate((html) => getComputedStyle(html).getPropertyValue('--fp-frame').trim())).toBe('#272c31');
     expect(await reopened.evaluate(async () => (await fetch('/api/habitaciones')).json())).toHaveLength(20);

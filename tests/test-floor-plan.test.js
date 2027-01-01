@@ -149,43 +149,114 @@ test('buildRoomSignals degrada de forma segura sin contratos o con fechas invál
   assert.equal(s7.hasArrivalToday, false);
 });
 
-test('computeFloorGeometry alinea ambas filas al ancho total y proyecta 2.5D dentro del viewBox', async () => {
-  const { BUILDING, ISO, computeFloorGeometry, isoPoint } = await loadModules();
-  const large = new Set([3, 7, 10]);
-  const rooms = Array.from({ length: 10 }, (_, idx) => {
+test('computeFloorGeometry modela PB y PA reales con baños apareados, áreas comunes y cámara 3D', async () => {
+  const { BUILDING, CAMERA_LIMITS, WORLD, cameraPresetPose, computeFloorGeometry, roomFocusPose } = await loadModules();
+  const large = new Set([3, 7, 10, 13, 17, 20]);
+  const floor1Rooms = Array.from({ length: 10 }, (_, idx) => {
     const numero = idx + 1;
     return makeRoom({
       id: numero,
       numero,
+      piso: 1,
       tipo: large.has(numero) ? 'grande' : 'normal',
       capacidad: large.has(numero) ? 4 : 2,
       uso_interno: numero === 2 ? 'Almacén' : numero === 4 ? 'Sala de Termotanque' : null,
     });
   });
+  const floor2Rooms = Array.from({ length: 10 }, (_, idx) => {
+    const numero = idx + 11;
+    return makeRoom({
+      id: numero,
+      numero,
+      piso: 2,
+      tipo: large.has(numero) ? 'grande' : 'normal',
+      capacidad: large.has(numero) ? 4 : 2,
+    });
+  });
 
-  const geo = computeFloorGeometry(rooms);
-  assert.equal(geo.top.length, 5);
-  assert.equal(geo.bottom.length, 5);
+  const geo1 = computeFloorGeometry(floor1Rooms, 1);
+  const geo2 = computeFloorGeometry(floor2Rooms, 2);
 
-  const topWidth = geo.top.reduce((sum, box) => sum + box.w, 0);
-  const bottomWidth = geo.bottom.reduce((sum, box) => sum + box.w, 0);
-  assert.equal(topWidth, BUILDING.width);
-  assert.equal(bottomWidth, BUILDING.width);
+  assert.equal(geo1.top.length, 5);
+  assert.equal(geo1.bottom.length, 5);
+  assert.equal(geo1.top.reduce((sum, box) => sum + box.w, 0), BUILDING.width);
+  assert.equal(geo1.bottom.reduce((sum, box) => sum + box.w, 0), BUILDING.width);
 
-  // Room 03 (grande) must be wider than room 01 (normal) and room 02 (special)
-  assert.ok(geo.top[2].w > geo.top[0].w);
-  assert.ok(geo.top[0].w > geo.top[1].w);
+  // Room 03 (grande) > 01 (normal) > 02 (uso interno)
+  assert.ok(geo1.top[2].w > geo1.top[0].w);
+  assert.ok(geo1.top[0].w > geo1.top[1].w);
 
-  // All 8 outer corners of the 2.5D building must fit comfortably inside the SVG viewBox
-  const corners = [
-    [0, 0, ISO.wallBack],
-    [BUILDING.width, 0, ISO.wallBack],
-    [0, BUILDING.height, -ISO.plinthDepth],
-    [BUILDING.width, BUILDING.height, -ISO.plinthDepth],
-  ];
-  for (const [x, y, z] of corners) {
-    const p = isoPoint(x, y, z);
-    assert.ok(p.x >= 0 && p.x <= ISO.viewWidth, `x=${p.x} fuera de viewWidth=${ISO.viewWidth}`);
-    assert.ok(p.y >= 0 && p.y <= ISO.viewHeight, `y=${p.y} fuera de viewHeight=${ISO.viewHeight}`);
+  // Baños apareados reales y espacios internos sin baño en PB
+  assert.equal(geo1.top[0].hasBath, true);
+  assert.equal(geo1.top[0].bathSide, 'right');
+  assert.equal(geo1.top[1].hasBath, false); // Almacén
+  assert.equal(geo1.top[3].hasBath, false); // Sala de Termotanque
+  assert.equal(geo1.bottom[0].bathSide, 'right');
+  assert.equal(geo1.bottom[1].bathSide, 'left');
+  assert.equal(geo1.bottom[2].bathSide, 'right');
+  assert.equal(geo1.bottom[3].bathSide, 'left');
+  assert.equal(geo1.bottom[4].bathSide, 'left');
+
+  // En Planta Alta todas las unidades son habitaciones con baño apareado
+  assert.equal(geo2.top[1].hasBath, true);
+  assert.equal(geo2.top[1].bathSide, 'left');
+  assert.equal(geo2.top[3].hasBath, true);
+  assert.equal(geo2.top[3].bathSide, 'left');
+
+  // Ventanas nunca se superponen con el baño y no se dibujan en uso interno
+  assert.equal(geo1.top[1].windowRect, null);
+  for (const box of [...geo1.all, ...geo2.all]) {
+    if (!box.hasBath || !box.windowRect) continue;
+    const winLeft = box.windowRect.x;
+    const winRight = winLeft + box.windowRect.w;
+    const bathLeft = box.bathRect.x;
+    const bathRight = bathLeft + box.bathRect.w;
+    assert.ok(winRight <= bathLeft || winLeft >= bathRight, `Ventana de hab ${box.room.numero} cruza con baño`);
   }
+
+  // Superficie PB > PA (Comedor/Recepción en PB; PA arranca en Escalera/Sala de pool)
+  assert.ok(geo1.common.footprint.w > geo2.common.footprint.w);
+  assert.ok(geo1.common.areas.some((a) => a.label === 'Recepción'));
+  assert.ok(geo1.common.areas.some((a) => a.label === 'Comedor'));
+  assert.ok(geo2.common.areas.some((a) => a.label === 'Sala de pool'));
+
+  // Escalera alineada verticalmente entre PB y PA
+  const stairsPB = geo1.common.areas.find((a) => a.kind === 'stairs');
+  const stairsPA = geo2.common.areas.find((a) => a.kind === 'stairs');
+  assert.equal(stairsPB.x, stairsPA.x);
+  assert.equal(stairsPB.w, stairsPA.w);
+
+  // Presets de cámara y foco en TODAS las habitaciones respetan estrictamente CAMERA_LIMITS (evita bucles en frameloop="demand")
+  function assertPoseWithinLimits(label, pose) {
+    assert.equal(pose.position.length, 3, label);
+    assert.equal(pose.target.length, 3, label);
+    const [px, py, pz] = pose.position;
+    const [tx, ty, tz] = pose.target;
+    const { minPolarAngle, maxPolarAngle, minDistance, maxDistance, targetBounds } = CAMERA_LIMITS;
+    assert.ok(tx >= targetBounds.minX && tx <= targetBounds.maxX, `${label}: target.x=${tx} fuera de rango`);
+    assert.ok(ty >= targetBounds.minY && ty <= targetBounds.maxY, `${label}: target.y=${ty} fuera de rango`);
+    assert.ok(tz >= targetBounds.minZ && tz <= targetBounds.maxZ, `${label}: target.z=${tz} fuera de rango`);
+    const dx = px - tx;
+    const dy = py - ty;
+    const dz = pz - tz;
+    const dist = Math.hypot(dx, dy, dz);
+    const polar = Math.atan2(Math.hypot(dx, dz), dy);
+    assert.ok(dist >= minDistance && dist <= maxDistance, `${label}: dist=${dist} fuera de [${minDistance}, ${maxDistance}]`);
+    assert.ok(
+      polar >= minPolarAngle && polar <= maxPolarAngle,
+      `${label}: polar=${polar.toFixed(4)} fuera de [${minPolarAngle}, ${maxPolarAngle}]`,
+    );
+  }
+
+  for (const preset of ['isometric', 'top']) {
+    for (const opts of [{ floor: 1 }, { floor: 2 }, { twoFloors: true }]) {
+      assertPoseWithinLimits(`${preset} ${JSON.stringify(opts)}`, cameraPresetPose(preset, opts));
+    }
+  }
+  for (const box of [...geo1.all, ...geo2.all]) {
+    assertPoseWithinLimits(`focus single hab ${box.room.numero}`, roomFocusPose(box, { twoFloors: false }));
+    assertPoseWithinLimits(`focus 2-floors hab ${box.room.numero}`, roomFocusPose(box, { twoFloors: true }));
+  }
+  const focusPA = roomFocusPose(geo2.top[0], { twoFloors: true });
+  assert.ok(focusPA.target[1] > WORLD.floorExplodedY);
 });

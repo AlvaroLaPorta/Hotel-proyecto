@@ -4,10 +4,9 @@ import { formatRoomAriaLabel, roomMatchesFilter } from './roomSignals';
 import { roomName, roomNumber, roomStatus, statusLabels } from './roomStatus';
 import styles from './Habitaciones.module.css';
 
-const VIEW_W = 980;
-const VIEW_H = 548;
-const OFFSET_X = 30;
-const OFFSET_Y = 44;
+const MARGIN_X = 22;
+const MARGIN_TOP = 38;
+const MARGIN_BOTTOM = 16;
 
 const shortStatus = {
   available: 'Libre',
@@ -112,26 +111,29 @@ function Bed2D({ x, y, w, h, pillows, activePillows, colors, headboardAtBottom }
   );
 }
 
-function Bath2D({ x, y, isBottom }) {
-  const w = 44;
-  const h = 54;
+function Bath2D({ rect, isBottom, bathSide }) {
+  const { x, y, w, h } = rect;
+  const flip = bathSide === 'right';
+  const showerX = flip ? x + w - 20 : x + 4;
+  const fixtureX = flip ? x + 5 : x + w - 19;
+
   return (
     <g>
-      <rect x={x} y={y} width={w} height={h} fill="#e9eceb" stroke="#637075" strokeWidth="1.2" />
-      <line x1={x} y1={y + 18} x2={x + w} y2={y + 18} stroke="#cfd7d9" strokeWidth="0.7" />
-      <line x1={x} y1={y + 36} x2={x + w} y2={y + 36} stroke="#cfd7d9" strokeWidth="0.7" />
-      <line x1={x + 22} y1={y} x2={x + 22} y2={y + h} stroke="#cfd7d9" strokeWidth="0.7" />
-      <rect x={x + 4} y={isBottom ? y + 32 : y + 4} width="16" height="18" rx="2" fill="#f7f9f9" stroke="#7d8d94" strokeWidth="0.95" />
-      <circle cx={x + 12} cy={isBottom ? y + 41 : y + 13} r="2" fill="#7d8d94" />
-      <rect x={x + 26} y={isBottom ? y + 35 : y + 5} width="13" height="14" rx="5.5" fill="#ffffff" stroke="#7d8d94" strokeWidth="0.95" />
-      <rect x={x + 25} y={isBottom ? y + 6 : y + 34} width="15" height="14" rx="2" fill="#ffffff" stroke="#7d8d94" strokeWidth="0.95" />
-      <ellipse cx={x + 32.5} cy={isBottom ? y + 13 : y + 41} rx="4.5" ry="3.5" fill="#e2ebee" stroke="#7d8d94" strokeWidth="0.8" />
+      <rect x={x} y={y} width={w} height={h} fill="#e9eceb" stroke="#5b686e" strokeWidth="1.3" />
+      <line x1={x} y1={y + h / 3} x2={x + w} y2={y + h / 3} stroke="#cfd7d9" strokeWidth="0.7" />
+      <line x1={x} y1={y + (h * 2) / 3} x2={x + w} y2={y + (h * 2) / 3} stroke="#cfd7d9" strokeWidth="0.7" />
+      <line x1={x + w / 2} y1={y} x2={x + w / 2} y2={y + h} stroke="#cfd7d9" strokeWidth="0.7" />
+      <rect x={showerX} y={isBottom ? y + h - 22 : y + 4} width="16" height="18" rx="2" fill="#f7f9f9" stroke="#7d8d94" strokeWidth="0.95" />
+      <circle cx={showerX + 8} cy={isBottom ? y + h - 13 : y + 13} r="2" fill="#7d8d94" />
+      <rect x={fixtureX} y={isBottom ? y + h - 19 : y + 5} width="13" height="14" rx="5.5" fill="#ffffff" stroke="#7d8d94" strokeWidth="0.95" />
+      <rect x={fixtureX} y={isBottom ? y + 6 : y + h - 20} width="14" height="14" rx="2" fill="#ffffff" stroke="#7d8d94" strokeWidth="0.95" />
+      <ellipse cx={fixtureX + 7} cy={isBottom ? y + 13 : y + h - 13} rx="4.2" ry="3.2" fill="#e2ebee" stroke="#7d8d94" strokeWidth="0.8" />
     </g>
   );
 }
 
 function SpecialInterior2D({ room, x, y, w, isBottom }) {
-  const topY = isBottom ? y + 106 : y + 16;
+  const topY = isBottom ? y + 108 : y + 16;
   if (isBoilerRoom(room)) {
     const cx1 = x + w * 0.34;
     const cx2 = x + w * 0.68;
@@ -149,7 +151,7 @@ function SpecialInterior2D({ room, x, y, w, isBottom }) {
       </g>
     );
   }
-  const shelfW = Math.max(42, (w - 30) / 2);
+  const shelfW = Math.max(40, (w - 30) / 2);
   return (
     <g>
       {[0, 1].map((col) => {
@@ -170,7 +172,7 @@ function SpecialInterior2D({ room, x, y, w, isBottom }) {
 }
 
 function RoomFurniture2D({ box, status, colors }) {
-  const { room, row, x, y, w, h } = box;
+  const { room, row, x, y, w, hasBath, bathRect, bathSide, bedroomRect } = box;
   const isBottom = row === 'bottom';
   if (status === 'special') {
     return <SpecialInterior2D room={room} x={x} y={y} w={w} isBottom={isBottom} />;
@@ -179,23 +181,22 @@ function RoomFurniture2D({ box, status, colors }) {
   const guests = Math.max(0, room.cantidad_huespedes || 0);
   const capacity = Math.max(1, room.capacidad || 2);
   const isLarge = room.tipo === 'grande' || capacity >= 3;
-  const interiorTop = isBottom ? y + h - 80 : y + 14;
-  const bathY = isBottom ? y + h - 66 : y + 12;
-  const bedH = 66;
   const lampLit = status === 'occupied' && guests > 0;
-  const availLeft = x + 56;
-  const availW = w - 66;
+  const availLeft = bedroomRect.x;
+  const availW = bedroomRect.w;
+  const interiorTop = bedroomRect.y + (isBottom ? 4 : 2);
+  const bedH = 66;
 
   return (
     <g>
-      <Bath2D x={x + 8} y={bathY} isBottom={isBottom} />
+      {hasBath && bathRect && <Bath2D rect={bathRect} isBottom={isBottom} bathSide={bathSide} />}
       {isLarge ? (
         capacity >= 4 ? (
           <>
             <Bed2D
-              x={availLeft + 4}
+              x={availLeft + 2}
               y={interiorTop}
-              w={Math.min(46, Math.floor((availW - 22) / 2))}
+              w={Math.min(46, Math.floor((availW - 18) / 2))}
               h={bedH}
               pillows={2}
               activePillows={Math.max(0, Math.min(2, guests - 2))}
@@ -204,10 +205,10 @@ function RoomFurniture2D({ box, status, colors }) {
             />
             <g>
               <rect
-                x={availLeft + availW / 2 - 7}
+                x={availLeft + availW / 2 - 6.5}
                 y={isBottom ? interiorTop + bedH - 16 : interiorTop + 3}
-                width="14"
-                height="14"
+                width="13"
+                height="13"
                 rx="2"
                 fill="#ebe2d5"
                 stroke="#6b7478"
@@ -215,17 +216,17 @@ function RoomFurniture2D({ box, status, colors }) {
               />
               <circle
                 cx={availLeft + availW / 2}
-                cy={isBottom ? interiorTop + bedH - 9 : interiorTop + 10}
-                r="3.2"
+                cy={isBottom ? interiorTop + bedH - 9.5 : interiorTop + 9.5}
+                r="3"
                 fill={lampLit ? '#f4a24c' : '#fffdf8'}
                 stroke={lampLit ? '#a75218' : '#7d878c'}
                 strokeWidth="0.85"
               />
             </g>
             <Bed2D
-              x={x + w - 10 - Math.min(46, Math.floor((availW - 22) / 2))}
+              x={availLeft + availW - 2 - Math.min(46, Math.floor((availW - 18) / 2))}
               y={interiorTop}
-              w={Math.min(46, Math.floor((availW - 22) / 2))}
+              w={Math.min(46, Math.floor((availW - 18) / 2))}
               h={bedH}
               pillows={2}
               activePillows={Math.min(2, guests)}
@@ -236,9 +237,9 @@ function RoomFurniture2D({ box, status, colors }) {
         ) : (
           <>
             <Bed2D
-              x={availLeft + 4}
+              x={availLeft + 2}
               y={interiorTop + 2}
-              w={Math.min(32, Math.floor((availW - 18) * 0.42))}
+              w={Math.min(32, Math.floor((availW - 12) * 0.42))}
               h={bedH - 4}
               pillows={1}
               activePillows={Math.max(0, Math.min(1, guests - 2))}
@@ -246,9 +247,9 @@ function RoomFurniture2D({ box, status, colors }) {
               headboardAtBottom={isBottom}
             />
             <Bed2D
-              x={x + w - 10 - Math.min(44, Math.floor((availW - 18) * 0.56))}
+              x={availLeft + availW - 2 - Math.min(44, Math.floor((availW - 12) * 0.56))}
               y={interiorTop}
-              w={Math.min(44, Math.floor((availW - 18) * 0.56))}
+              w={Math.min(44, Math.floor((availW - 12) * 0.56))}
               h={bedH}
               pillows={2}
               activePillows={Math.min(2, guests)}
@@ -260,7 +261,7 @@ function RoomFurniture2D({ box, status, colors }) {
       ) : (
         <>
           <rect
-            x={availLeft + 6}
+            x={bathSide === 'left' ? availLeft + 3 : availLeft + availW - 18}
             y={isBottom ? interiorTop + bedH - 17 : interiorTop + 3}
             width="15"
             height="15"
@@ -270,17 +271,17 @@ function RoomFurniture2D({ box, status, colors }) {
             strokeWidth="0.95"
           />
           <circle
-            cx={availLeft + 13.5}
+            cx={bathSide === 'left' ? availLeft + 10.5 : availLeft + availW - 10.5}
             cy={isBottom ? interiorTop + bedH - 9.5 : interiorTop + 10.5}
-            r="3.4"
+            r="3.2"
             fill={lampLit ? '#f4a24c' : '#fffdf8'}
             stroke={lampLit ? '#a75218' : '#7d878c'}
             strokeWidth="0.85"
           />
           <Bed2D
-            x={availLeft + 26}
+            x={bathSide === 'left' ? availLeft + 22 : availLeft + 3}
             y={interiorTop}
-            w={Math.min(54, Math.max(40, availW - 30))}
+            w={Math.min(54, Math.max(38, availW - 25))}
             h={bedH}
             pillows={Math.min(2, capacity)}
             activePillows={Math.min(2, guests)}
@@ -320,14 +321,13 @@ function buildSignalPills2D(signal, compact) {
 
 function RoomPlate2D({ box, signal, status, colors, selected }) {
   const { room, row, x, y, w } = box;
-  const plateW = w - 16;
+  const plateW = w - 14;
   const plateH = 56;
-  const plateX = x + 8;
-  const plateY = row === 'top' ? y + 106 : y + 30;
+  const plateX = x + 7;
+  const plateY = row === 'top' ? y + 108 : y + 30;
   const isSpecial = status === 'special';
   const occText = isSpecial ? '' : `${room.cantidad_huespedes}/${room.capacidad}`;
 
-  // Use compact glyph pills when BOTH signals coexist on a standard-width room so company text never collides
   const bothSignals = Boolean(signal?.departureAlert && signal?.hasArrivalToday);
   const compactPills = bothSignals && plateW < 176;
   const pills = buildSignalPills2D(signal, compactPills);
@@ -379,13 +379,7 @@ function RoomPlate2D({ box, signal, status, colors, selected }) {
       >
         {roomNumber(room)}
       </text>
-      <text
-        x={plateX + 49}
-        y={plateY + 20}
-        fill={colors.accent}
-        fontSize="10.4"
-        fontWeight="700"
-      >
+      <text x={plateX + 49} y={plateY + 20} fill={colors.accent} fontSize="10.4" fontWeight="700">
         {shortStatus[status]}
       </text>
       {occText && (
@@ -433,42 +427,165 @@ function RoomPlate2D({ box, signal, status, colors, selected }) {
 }
 
 function DoorOpening2D({ box }) {
-  const { row, doorX, doorY, doorWidth } = box;
+  const { row, doorX, doorY, doorWidth, doorSide } = box;
   const half = doorWidth / 2;
   const xStart = doorX - half;
   const xEnd = doorX + half;
-  const leafLen = doorWidth * 0.92;
-  const dir = row === 'top' ? -1 : 1;
-  const arcEndX = xStart + leafLen * 0.88;
-  const arcEndY = doorY + dir * leafLen * 0.48;
-  const sweepFlag = row === 'top' ? 1 : 0;
+  const hingeX = doorSide === 'right' ? xEnd : xStart;
+  const swingDir = doorSide === 'right' ? -1 : 1;
+  const dirY = row === 'top' ? -1 : 1;
+  const leafLen = doorWidth * 0.9;
+  const leafEndX = hingeX + swingDir * leafLen * 0.84;
+  const leafEndY = doorY + dirY * leafLen * 0.52;
+  const farX = doorSide === 'right' ? xStart : xEnd;
+  // SVG +Y points downward: convex outward sweep requires 0 for (top,left)/(bottom,right) and 1 otherwise
+  const sweepFlag = (row === 'top') === (doorSide === 'left') ? 0 : 1;
 
   return (
     <g pointerEvents="none">
       <rect x={xStart} y={doorY - 3.5} width={doorWidth} height="7" fill="#eef2f3" />
       <path
-        d={`M ${xEnd} ${doorY} A ${leafLen} ${leafLen} 0 0 ${sweepFlag} ${arcEndX} ${arcEndY}`}
+        d={`M ${farX} ${doorY} A ${leafLen} ${leafLen} 0 0 ${sweepFlag} ${leafEndX} ${leafEndY}`}
         fill="none"
         stroke="#7a8990"
         strokeWidth="0.95"
         strokeDasharray="2.5 2.5"
       />
-      <line x1={xStart} y1={doorY} x2={arcEndX} y2={arcEndY} stroke="#3c4b52" strokeWidth="2.1" strokeLinecap="round" />
+      <line x1={hingeX} y1={doorY} x2={leafEndX} y2={leafEndY} stroke="#3c4b52" strokeWidth="2.1" strokeLinecap="round" />
     </g>
   );
 }
 
 function WindowGlazing2D({ box }) {
-  const { room, row, x, y, w, h } = box;
-  if (room.uso_interno) return null;
-  const winW = Math.min(72, w * 0.44);
-  const wx = x + (w - winW) / 2;
-  const wy = row === 'top' ? y : y + h;
+  const { windowRect } = box;
+  if (!windowRect) return null;
+  const { x: wx, y: wy, w: winW } = windowRect;
   return (
     <g pointerEvents="none">
       <rect x={wx} y={wy - 4} width={winW} height="8" fill="#d9edf5" stroke="#36464d" strokeWidth="1.1" />
       <line x1={wx + 2} y1={wy} x2={wx + winW - 2} y2={wy} stroke="#6ea5bc" strokeWidth="1.2" />
       <line x1={wx + winW / 2} y1={wy - 4} x2={wx + winW / 2} y2={wy + 4} stroke="#36464d" strokeWidth="1.1" />
+    </g>
+  );
+}
+
+function CompactCommonAreas2D({ floor, compact, totalPlanW }) {
+  const areaFills = {
+    dining: '#f5efe4',
+    kitchen: '#eff1ee',
+    office: '#f1eee8',
+    reception: '#f8efe6',
+    hall: '#ebf1f3',
+    stairs: '#e2ebef',
+    pool: '#e8f1eb',
+  };
+
+  return (
+    <g pointerEvents="none">
+      {compact.areas.map((area) => (
+        <g key={area.id}>
+          <rect
+            x={area.x}
+            y={area.y}
+            width={area.w}
+            height={area.h}
+            fill={areaFills[area.kind] || '#f2f1ec'}
+            stroke="#5b6970"
+            strokeWidth="1.4"
+          />
+          {area.kind === 'stairs' && (
+            <g>
+              {Array.from({ length: 7 }, (_, idx) => {
+                const sy = area.y + 16 + idx * ((area.h - 32) / 6);
+                return <line key={idx} x1={area.x + 12} y1={sy} x2={area.x + area.w - 12} y2={sy} stroke="#7c949e" strokeWidth="1.1" />;
+              })}
+              <path
+                d={`M ${area.x + area.w / 2} ${area.y + area.h - 14} V ${area.y + 18} M ${area.x + area.w / 2 - 5} ${area.y + 24} L ${area.x + area.w / 2} ${area.y + 18} L ${area.x + area.w / 2 + 5} ${area.y + 24}`}
+                fill="none"
+                stroke="#174953"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+          {area.kind === 'pool' && (
+            <g>
+              <rect
+                x={area.x + 28}
+                y={area.y + 42}
+                width={area.w - 56}
+                height={area.h - 92}
+                rx="6"
+                fill="#2e7b56"
+                stroke="#7a5337"
+                strokeWidth="5"
+              />
+              <circle cx={area.x + area.w * 0.5} cy={area.y + area.h * 0.45} r="3" fill="#fffdf8" />
+            </g>
+          )}
+          {area.kind === 'reception' && (
+            <g>
+              <rect x={area.x + 24} y={area.y + 34} width={area.w - 48} height="22" rx="4" fill="#d9c0a3" stroke="#7d5c3f" strokeWidth="1.2" />
+              <path
+                d={`M ${area.x + 6} ${area.y + area.h * 0.65} H ${area.x + 36} M ${area.x + 29} ${area.y + area.h * 0.65 - 6} L ${area.x + 36} ${area.y + area.h * 0.65} L ${area.x + 29} ${area.y + area.h * 0.65 + 6}`}
+                fill="none"
+                stroke="#28724f"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+          {area.kind === 'stairs' && (
+            <rect
+              x={area.x + area.w / 2 - 28}
+              y={area.y + area.h / 2 - 9}
+              width="56"
+              height="18"
+              rx="3"
+              fill="#f8fbfc"
+              fillOpacity="0.92"
+              stroke="#b7c8ce"
+              strokeWidth="0.9"
+            />
+          )}
+          <text
+            x={area.x + area.w / 2}
+            y={area.kind === 'pool' ? area.y + area.h - 18 : area.kind === 'reception' ? area.y + area.h - 24 : area.y + area.h / 2 + 4}
+            textAnchor="middle"
+            fill="#34454c"
+            fontSize="10.2"
+            fontWeight="700"
+            letterSpacing="0.04em"
+          >
+            {area.label}
+          </text>
+        </g>
+      ))}
+
+      {/* Patio Interno strip along the bottom */}
+      <rect
+        x={-compact.leftWidth}
+        y={BUILDING.height}
+        width={totalPlanW}
+        height={compact.patioHeight}
+        fill={floor === 2 ? '#eef3f0' : '#e6efe7'}
+        stroke="#7e9485"
+        strokeWidth="1.2"
+        strokeDasharray={floor === 2 ? '5 4' : undefined}
+      />
+      <text
+        x={-compact.leftWidth + totalPlanW / 2}
+        y={BUILDING.height + 21}
+        textAnchor="middle"
+        fill="#395748"
+        fontSize="10.4"
+        fontWeight="700"
+        letterSpacing="0.12em"
+      >
+        {compact.patioLabel}
+      </text>
     </g>
   );
 }
@@ -485,6 +602,13 @@ export default function FloorPlan2D({
   onLeave,
 }) {
   const filtering = Boolean(highlightedFilter);
+  const compact = geometry.common.compact2D;
+  const totalPlanW = compact.leftWidth + BUILDING.width;
+  const totalPlanH = BUILDING.height + compact.patioHeight;
+  const viewW = totalPlanW + MARGIN_X * 2;
+  const viewH = totalPlanH + MARGIN_TOP + MARGIN_BOTTOM;
+  const wingOffsetX = MARGIN_X + compact.leftWidth;
+  const wingOffsetY = MARGIN_TOP;
 
   function renderRoom(box) {
     const { room, row, x, y, w, h } = box;
@@ -496,8 +620,8 @@ export default function FloorPlan2D({
     const dimmed = filtering && !highlighted && !selected;
     const detailText = room.uso_interno || `${room.cantidad_huespedes}/${room.capacidad} huéspedes`;
     const anchor = {
-      xPct: ((OFFSET_X + x + w / 2) / VIEW_W) * 100,
-      yPct: ((OFFSET_Y + y + (row === 'top' ? h * 0.55 : h * 0.45)) / VIEW_H) * 100,
+      xPct: ((wingOffsetX + x + w / 2) / viewW) * 100,
+      yPct: ((wingOffsetY + y + (row === 'top' ? h * 0.55 : h * 0.45)) / viewH) * 100,
     };
 
     const classNames = [
@@ -534,14 +658,7 @@ export default function FloorPlan2D({
         <desc>
           {`${roomName(room)} · ${statusLabels[status]} · ${detailText}${signal?.companies?.length ? ` · ${signal.companies.join(', ')}` : ''}${signal?.nextDeparture ? ` · Salida ${formatDate(signal.nextDeparture)}` : ''}`}
         </desc>
-        <rect
-          x={x + 2}
-          y={y + 2}
-          width={w - 4}
-          height={h - 4}
-          fill={colors.floor}
-          className={styles.svgRoomFloor}
-        />
+        <rect x={x + 2} y={y + 2} width={w - 4} height={h - 4} fill={colors.floor} className={styles.svgRoomFloor} />
         {status === 'special' ? (
           <rect x={x + 2} y={y + 2} width={w - 4} height={h - 4} fill="url(#hk-special-hatch)" pointerEvents="none" />
         ) : (
@@ -558,7 +675,6 @@ export default function FloorPlan2D({
         />
         <RoomFurniture2D box={box} status={status} colors={colors} />
         <RoomPlate2D box={box} signal={signal} status={status} colors={colors} selected={selected} />
-        {/* Selection / highlight ring inset cleanly inside the walls */}
         <rect
           x={x + 4.5}
           y={y + 4.5}
@@ -571,7 +687,6 @@ export default function FloorPlan2D({
           strokeWidth={selected ? '3' : highlighted ? '2.4' : '2'}
           pointerEvents="none"
         />
-        {/* Distinct keyboard focus ring (visible even when already selected) */}
         <rect
           x={x + 8}
           y={y + 8}
@@ -589,7 +704,7 @@ export default function FloorPlan2D({
   return (
     <svg
       className={styles.planSvg}
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      viewBox={`0 0 ${viewW} ${viewH}`}
       role="group"
       aria-label={`Planta arquitectónica del piso ${floor}`}
       data-perspective="false"
@@ -612,47 +727,47 @@ export default function FloorPlan2D({
         </filter>
       </defs>
 
-      <rect x="0" y="0" width={VIEW_W} height={VIEW_H} fill="#f7f6f0" />
-      <rect x="0" y="0" width={VIEW_W} height={VIEW_H} fill="url(#hk-blueprint-grid)" opacity="0.7" />
+      <rect x="0" y="0" width={viewW} height={viewH} fill="#f7f6f0" />
+      <rect x="0" y="0" width={viewW} height={viewH} fill="url(#hk-blueprint-grid)" opacity="0.7" />
 
-      <text x={OFFSET_X} y="27" fill="#3a474c" fontSize="11.5" fontWeight="700" letterSpacing="0.1em">
-        {`HOTEL KARIM · PISO ${floor} · PLANTA 2D`}
+      <text x={MARGIN_X} y="25" fill="#3a474c" fontSize="11.5" fontWeight="700" letterSpacing="0.1em">
+        {`HOTEL KARIM · ${floor === 1 ? 'PLANTA BAJA (PISO 1)' : 'PLANTA ALTA (PISO 2)'} · PLANTA 2D`}
       </text>
-      <text x={VIEW_W - OFFSET_X} y="27" textAnchor="end" fill="#5e6b6e" fontSize="10.8" fontWeight="600" letterSpacing="0.06em">
+      <text x={viewW - MARGIN_X} y="25" textAnchor="end" fill="#5e6b6e" fontSize="10.8" fontWeight="600" letterSpacing="0.06em">
         {`${geometry.all.length} UNIDADES`}
       </text>
 
-      <g transform={`translate(${OFFSET_X}, ${OFFSET_Y})`}>
-        <rect x="0" y="0" width={BUILDING.width} height={BUILDING.height} rx="4" fill="#ffffff" filter="url(#hk-building-shadow)" />
+      <g transform={`translate(${wingOffsetX}, ${wingOffsetY})`}>
+        <rect
+          x={-compact.leftWidth}
+          y="0"
+          width={totalPlanW}
+          height={BUILDING.height}
+          rx="4"
+          fill="#ffffff"
+          filter="url(#hk-building-shadow)"
+        />
+
+        <CompactCommonAreas2D floor={floor} compact={compact} totalPlanW={totalPlanW} />
 
         <g pointerEvents="none">
           <rect x="0" y={BUILDING.corridorY} width={BUILDING.width} height={BUILDING.corridorDepth} fill="#ebf1f3" />
           <rect x="0" y={BUILDING.corridorY} width={BUILDING.width} height={BUILDING.corridorDepth} fill="url(#hk-corridor-tile)" />
           <line
-            x1="108"
+            x1="28"
             y1={BUILDING.corridorY + BUILDING.corridorDepth / 2}
-            x2={BUILDING.width - 108}
+            x2={BUILDING.width - 96}
             y2={BUILDING.corridorY + BUILDING.corridorDepth / 2}
             stroke="#9fb5bd"
             strokeWidth="1"
             strokeDasharray="6 6"
           />
-          <g transform={`translate(14, ${BUILDING.corridorY + 14})`}>
-            <rect x="0" y="0" width="76" height="60" rx="3" fill="#e1eaed" stroke="#627c87" strokeWidth="1.2" />
-            {[10, 20, 30, 40, 50, 60].map((sx) => (
-              <line key={sx} x1={sx} y1="2" x2={sx} y2="58" stroke="#7d95a0" strokeWidth="1" />
-            ))}
-            <path d="M 10 30 H 62 M 54 23 L 62 30 L 54 37" fill="none" stroke="#174953" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-            <text x="38" y="53" textAnchor="middle" fill="#174953" fontSize="8.2" fontWeight="700" letterSpacing="0.08em">
-              ACCESO
-            </text>
-          </g>
-          <rect x={BUILDING.width / 2 - 58} y={BUILDING.corridorY + 30} width="116" height="28" rx="4" fill="#ffffff" stroke="#b6c9d0" strokeWidth="1.1" />
-          <text x={BUILDING.width / 2} y={BUILDING.corridorY + 48} textAnchor="middle" fill="#28424a" fontSize="11.5" fontWeight="700" letterSpacing="0.14em">
+          <rect x={BUILDING.width / 2 - 58} y={BUILDING.corridorY + 28} width="116" height="28" rx="4" fill="#ffffff" stroke="#b6c9d0" strokeWidth="1.1" />
+          <text x={BUILDING.width / 2} y={BUILDING.corridorY + 46} textAnchor="middle" fill="#28424a" fontSize="11.5" fontWeight="700" letterSpacing="0.14em">
             PASILLO
           </text>
-          <rect x={BUILDING.width - 96} y={BUILDING.corridorY + 28} width="80" height="32" rx="4" fill="#f7f5ef" stroke="#b9c3c6" strokeWidth="1.1" />
-          <text x={BUILDING.width - 56} y={BUILDING.corridorY + 48} textAnchor="middle" fill="#3a474c" fontSize="11.5" fontWeight="750" letterSpacing="0.08em">
+          <rect x={BUILDING.width - 92} y={BUILDING.corridorY + 26} width="78" height="32" rx="4" fill="#f7f5ef" stroke="#b9c3c6" strokeWidth="1.1" />
+          <text x={BUILDING.width - 53} y={BUILDING.corridorY + 46} textAnchor="middle" fill="#3a474c" fontSize="11.2" fontWeight="750" letterSpacing="0.08em">
             {`PISO ${floor}`}
           </text>
         </g>
@@ -669,7 +784,9 @@ export default function FloorPlan2D({
           ))}
           <line x1={0} y1={BUILDING.corridorY} x2={BUILDING.width} y2={BUILDING.corridorY} stroke="#2a3539" strokeWidth={BUILDING.corridorWall} />
           <line x1={0} y1={BUILDING.bottomRowY} x2={BUILDING.width} y2={BUILDING.bottomRowY} stroke="#2a3539" strokeWidth={BUILDING.corridorWall} />
-          <rect x="0" y="0" width={BUILDING.width} height={BUILDING.height} fill="none" stroke="#222b2e" strokeWidth={BUILDING.outerWall} rx="3" />
+          <line x1={0} y1={0} x2={0} y2={BUILDING.corridorY} stroke="#2a3539" strokeWidth={BUILDING.corridorWall} />
+          <line x1={0} y1={BUILDING.bottomRowY} x2={0} y2={BUILDING.height} stroke="#2a3539" strokeWidth={BUILDING.corridorWall} />
+          <rect x={-compact.leftWidth} y="0" width={totalPlanW} height={BUILDING.height} fill="none" stroke="#222b2e" strokeWidth={BUILDING.outerWall} rx="3" />
           {geometry.all.map((box) => (
             <g key={`open-${box.room.id}`}>
               <WindowGlazing2D box={box} />

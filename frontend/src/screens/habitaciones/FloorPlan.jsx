@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import FloorPlan2D from './FloorPlan2D';
-import FloorPlanIso from './FloorPlanIso';
 import { computeFloorGeometry, ROOMS_PER_ROW } from './floorGeometry';
 import { statusLabels } from './roomStatus';
 import RoomTooltip from './RoomTooltip';
 import styles from './Habitaciones.module.css';
+
+const FloorPlan3D = lazy(() => import('./FloorPlan3D'));
 
 export function Status({ status }) {
   return <span className={`${styles.status} ${styles[status]}`}>{statusLabels[status]}</span>;
@@ -12,16 +13,25 @@ export function Status({ status }) {
 
 export default function FloorPlan({
   planRef,
-  rooms,
+  allRooms,
+  visibleRooms,
   floor,
+  twoFloors,
   signals,
   perspective,
   selectedId,
   highlightedStatus,
+  cameraCommand,
   onSelect,
+  onWebGLFallback,
 }) {
   const [inspected, setInspected] = useState(null);
-  const geometry = useMemo(() => computeFloorGeometry(rooms), [rooms]);
+  const floorRooms = useMemo(() => allRooms.filter((room) => room.piso === floor), [allRooms, floor]);
+  const geometry2D = useMemo(() => computeFloorGeometry(floorRooms, floor), [floorRooms, floor]);
+
+  useEffect(() => {
+    setInspected(null);
+  }, [floor, twoFloors, perspective]);
 
   function moveFocus(event) {
     if (event.key === 'Escape') {
@@ -40,44 +50,50 @@ export default function FloorPlan({
     if (Math.abs(step) === ROOMS_PER_ROW || sameRow) buttons[next]?.focus();
   }
 
-  function handleInspect(room, anchor) {
+  const handleInspect = useCallback((room, anchor) => {
     setInspected({ roomId: room.id, anchor });
-  }
+  }, []);
 
-  function handleLeave() {
+  const handleLeave = useCallback(() => {
     setInspected(null);
-  }
+  }, []);
 
-  if (!rooms.length) return <p>No hay habitaciones en este piso.</p>;
+  if (!visibleRooms.length) return <p>No hay habitaciones en este piso.</p>;
 
-  const inspectedRoom = inspected ? rooms.find((room) => room.id === inspected.roomId) : null;
+  const inspectedRoom = inspected ? visibleRooms.find((room) => room.id === inspected.roomId) : null;
   const inspectedSignal = inspectedRoom ? signals.get(inspectedRoom.id) : null;
+  const regionLabel = twoFloors ? 'Plano de ambos pisos' : `Plano del piso ${floor}`;
 
   return (
     <section
       id="floor-plan"
       ref={planRef}
-      aria-label={`Plano del piso ${floor}`}
+      aria-label={regionLabel}
       className={perspective ? styles.plan : `${styles.plan} ${styles.planFlat}`}
       onKeyDown={moveFocus}
       onMouseLeave={handleLeave}
     >
       <div className={styles.planCanvas}>
         {perspective ? (
-          <FloorPlanIso
-            geometry={geometry}
-            floor={floor}
-            signals={signals}
-            selectedId={selectedId}
-            inspectedId={inspectedRoom?.id ?? null}
-            highlightedFilter={highlightedStatus}
-            onSelect={onSelect}
-            onInspect={handleInspect}
-            onLeave={handleLeave}
-          />
+          <Suspense fallback={<div className={styles.stage3DLoading} data-perspective="true">Cargando maqueta 3D…</div>}>
+            <FloorPlan3D
+              rooms={allRooms}
+              floor={floor}
+              twoFloors={twoFloors}
+              signals={signals}
+              selectedId={selectedId}
+              inspectedId={inspectedRoom?.id ?? null}
+              highlightedFilter={highlightedStatus}
+              cameraCommand={cameraCommand}
+              onSelect={onSelect}
+              onInspect={handleInspect}
+              onLeave={handleLeave}
+              onWebGLFallback={onWebGLFallback}
+            />
+          </Suspense>
         ) : (
           <FloorPlan2D
-            geometry={geometry}
+            geometry={geometry2D}
             floor={floor}
             signals={signals}
             selectedId={selectedId}

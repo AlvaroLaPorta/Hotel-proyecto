@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api } from '../../api/client';
 import { Button, Confirmation, Feedback, Modal, PageHeading } from '../../components/UI';
@@ -17,6 +17,19 @@ function isPeriodList(data) {
     && typeof period.empresa === 'string' && Array.isArray(period.habitaciones));
 }
 
+function detectWebGLSupport() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function Habitaciones() {
   const location = useLocation();
   const [today, setToday] = useState(() => localDateISO());
@@ -27,8 +40,13 @@ export default function Habitaciones() {
     validate: isPeriodList,
   });
   const { data: rooms = [], error, loading, reload } = resource;
+  const [webglAvailable, setWebglAvailable] = useState(() => detectWebGLSupport());
+  const [webglNotice, setWebglNotice] = useState(false);
   const [floor, setFloor] = useState(() => (location.state?.floor === 2 ? 2 : 1));
+  const [twoFloors, setTwoFloors] = useState(false);
   const [perspective, setPerspective] = useState(() => window.matchMedia('(min-width: 48em)').matches);
+  const [activePreset, setActivePreset] = useState('isometric');
+  const [cameraCommand, setCameraCommand] = useState({ preset: 'isometric', seq: 0 });
   const [selectedId, setSelectedId] = useState(() => (Number.isSafeInteger(location.state?.roomId) ? location.state.roomId : null));
   const [highlightedStatus, setHighlightedStatus] = useState(location.state?.highlightedStatus ?? null);
   const [resetSnapshot, setResetSnapshot] = useState(null);
@@ -45,12 +63,29 @@ export default function Habitaciones() {
     return () => clearInterval(timer);
   }, []);
 
-  const floorRooms = useMemo(() => rooms.filter((room) => room.piso === floor), [rooms, floor]);
-  const signals = useMemo(
-    () => buildRoomSignals(floorRooms, contracts.error ? null : contracts.data, today),
-    [floorRooms, contracts.data, contracts.error, today],
+  const effectivePerspective = perspective && webglAvailable;
+  const effectiveTwoFloors = effectivePerspective && twoFloors;
+
+  const visibleRooms = useMemo(
+    () => (effectiveTwoFloors ? rooms : rooms.filter((room) => room.piso === floor)),
+    [rooms, floor, effectiveTwoFloors],
   );
-  const selectedRoom = floorRooms.find((room) => room.id === selectedId);
+  const signals = useMemo(
+    () => buildRoomSignals(rooms, contracts.error ? null : contracts.data, today),
+    [rooms, contracts.data, contracts.error, today],
+  );
+  const selectedRoom = visibleRooms.find((room) => room.id === selectedId) || null;
+
+  const handleWebGLFallback = useCallback(() => {
+    setWebglAvailable(false);
+    setTwoFloors(false);
+    setWebglNotice(true);
+  }, []);
+
+  function triggerCamera(preset) {
+    setActivePreset(preset);
+    setCameraCommand((current) => ({ preset, seq: current.seq + 1 }));
+  }
 
   function reloadAll() {
     reload();
@@ -79,14 +114,17 @@ export default function Habitaciones() {
     }
   }
 
-  function selectRoom(room) {
-    if (room.id === selectedId) {
-      detailsHeading.current?.focus();
-      return;
-    }
-    setFloor(room.piso);
-    setSelectedId(room.id);
-  }
+  const selectRoom = useCallback((room) => {
+    setSelectedId((previous) => {
+      if (room.id === previous) {
+        detailsHeading.current?.focus();
+        return previous;
+      }
+      setFloor(room.piso);
+      setActivePreset(null);
+      return room.id;
+    });
+  }, []);
 
   function closeDetails() {
     setSelectedId(null);
@@ -107,30 +145,71 @@ export default function Habitaciones() {
       {error && <div className={styles.notice}><Feedback error={error} /><Button onClick={reloadAll}>Reintentar</Button></div>}
       {!resetSnapshot && <Feedback error={reset.error} />}
       {notice && <div className={styles.notice}><Feedback>{notice}</Feedback></div>}
+      {webglNotice && (
+        <div className={styles.notice}>
+          <Feedback>WebGL no está disponible en este equipo; se muestra la Planta 2D automáticamente.</Feedback>
+        </div>
+      )}
       <div className={styles.toolbar}>
         <div className={styles.mapNavigation}>
           <div className={styles.floors} role="group" aria-label="Pisos">
-            {[1, 2].map((level) => (
+            {[1, 2].map((level) => {
+              const active = !effectiveTwoFloors && floor === level;
+              return (
+                <Button
+                  key={level}
+                  variant={active ? 'primary' : 'quiet'}
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (!effectiveTwoFloors && level === floor) return;
+                    setSelectedId(null);
+                    setTwoFloors(false);
+                    setFloor(level);
+                    setActivePreset('isometric');
+                  }}
+                >
+                  Piso {level}
+                </Button>
+              );
+            })}
+            {effectivePerspective && rooms.some((room) => room.piso === 2) && (
               <Button
-                key={level}
-                variant={floor === level ? 'primary' : 'quiet'}
-                aria-pressed={floor === level}
+                variant={effectiveTwoFloors ? 'primary' : 'quiet'}
+                aria-pressed={effectiveTwoFloors}
                 onClick={() => {
-                  if (level !== floor) setSelectedId(null);
-                  setFloor(level);
+                  setTwoFloors((previous) => !previous);
+                  setActivePreset('isometric');
                 }}
               >
-                Piso {level}
+                Ver 2 pisos
               </Button>
-            ))}
+            )}
           </div>
-          {floorRooms.length > 0 && (
+          {rooms.length > 0 && (
             <div className={styles.planView} role="group" aria-label="Vista del plano">
-              <Button variant="quiet" aria-pressed={!perspective} aria-controls="floor-plan" onClick={() => setPerspective(false)}>
+              <Button
+                variant="quiet"
+                aria-pressed={!effectivePerspective}
+                aria-controls="floor-plan"
+                onClick={() => {
+                  setTwoFloors(false);
+                  setPerspective(false);
+                }}
+              >
                 Planta
               </Button>
-              <Button variant="quiet" aria-pressed={perspective} aria-controls="floor-plan" onClick={() => setPerspective(true)}>
-                Maqueta 2.5D
+              <Button
+                variant="quiet"
+                aria-pressed={effectivePerspective}
+                aria-controls="floor-plan"
+                disabled={!webglAvailable}
+                title={!webglAvailable ? 'WebGL no disponible en este equipo' : undefined}
+                onClick={() => {
+                  setPerspective(true);
+                  setActivePreset('isometric');
+                }}
+              >
+                Maqueta 3D
               </Button>
             </div>
           )}
@@ -146,12 +225,12 @@ export default function Habitaciones() {
                 onClick={() => toggleFilter(status)}
               >
                 <Status status={status} />
-                <b>{countRoomsForFilter(floorRooms, signals, status)}</b>
+                <b>{countRoomsForFilter(visibleRooms, signals, status)}</b>
               </button>
             ))}
             <span className={styles.legendDivider} aria-hidden="true" />
             {operationalFilters.map(({ id, label }) => {
-              const count = countRoomsForFilter(floorRooms, signals, id);
+              const count = countRoomsForFilter(visibleRooms, signals, id);
               return (
                 <button
                   type="button"
@@ -176,16 +255,46 @@ export default function Habitaciones() {
       {resource.data && (
         <div className={styles.planWorkspace}>
           <div className={styles.planColumn}>
+            {effectivePerspective && visibleRooms.length > 0 && (
+              <div className={styles.cameraBar}>
+                <div className={styles.cameraPresets} role="group" aria-label="Cámara de la maqueta 3D">
+                  <Button
+                    variant="quiet"
+                    aria-pressed={activePreset === 'isometric'}
+                    onClick={() => triggerCamera('isometric')}
+                  >
+                    Isométrica
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    aria-pressed={activePreset === 'top'}
+                    onClick={() => triggerCamera('top')}
+                  >
+                    Cenital
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    onClick={() => triggerCamera('isometric')}
+                  >
+                    Restablecer
+                  </Button>
+                </div>
+                <span className={styles.cameraHint}>Arrastrá para rotar · Rueda para zoom</span>
+              </div>
+            )}
             <FloorPlan
-              key={floor}
               planRef={plan}
-              rooms={floorRooms}
+              allRooms={rooms}
+              visibleRooms={visibleRooms}
               floor={floor}
+              twoFloors={effectiveTwoFloors}
               signals={signals}
-              perspective={perspective}
+              perspective={effectivePerspective}
               selectedId={selectedId}
               highlightedStatus={highlightedStatus}
+              cameraCommand={cameraCommand}
               onSelect={selectRoom}
+              onWebGLFallback={handleWebGLFallback}
             />
           </div>
           <section id="room-details" aria-labelledby="room-details-heading" className={styles.details}>
